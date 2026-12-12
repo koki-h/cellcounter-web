@@ -1,0 +1,22 @@
+{
+  "name": "cellcounter-web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mobile-friendly, offline-capable cell counting with OpenCV.js",
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "node scripts/serve.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@techstark/opencv-js": "4.12.0-release.1"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "pngjs": "7.0.0"
+  }
+}
