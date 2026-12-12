@@ -50,7 +50,10 @@
           <section class="preview-card" aria-label="画像とカウント結果">
             <div class="preview-header">
               <div class="source-indicator"><span class="indicator-dot" aria-hidden="true"></span><span id="source-label">入力待ち</span></div>
-              <span id="camera-state" class="state-label">待機中</span>
+              <div class="preview-header-actions">
+                <span id="camera-state" class="state-label">待機中</span>
+                <button id="enter-viewfinder" class="viewfinder-entry" type="button" aria-label="全画面のカメラビューを開く" aria-controls="viewfinder-ui" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"/></svg><span>全画面</span></button>
+              </div>
             </div>
             <div class="stage" id="stage">
               <video id="video" class="camera-source" playsinline muted autoplay aria-hidden="true" tabindex="-1"></video>
@@ -152,6 +155,30 @@
       <footer class="site-footer"><div class="footer-source"><a href="https://github.com/koki-h/CellCounter" target="_blank" rel="noopener noreferrer">CellCounter</a><span>九州大学 熱物質移動研究室<br class="mobile-break"> OPEN-SOURCE BIOWARE PROJECT</span></div><p id="offline-status" class="offline-status" aria-live="polite">オフライン準備中</p></footer>
     </div>
 
+    <div id="viewfinder-ui" hidden>
+      <button id="viewfinder-exit" type="button" aria-label="全画面を閉じて概要に戻る"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg><span>戻る</span></button>
+      <section id="viewfinder-controls" aria-label="全画面の検出設定">
+        <div class="viewfinder-actions">
+          <button id="viewfinder-settings" type="button" aria-label="全画面の表示設定を開く">Config.</button>
+          <button id="viewfinder-start" type="button">カメラを開始</button>
+          <button id="viewfinder-pause" type="button" hidden>一時停止</button>
+        </div>
+        <div class="viewfinder-row viewfinder-area-row">
+          <div class="viewfinder-reading"><span>Area</span><output id="viewfinder-area-values">0–9000</output></div>
+          <div id="viewfinder-area-range" class="viewfinder-range">
+            <div class="viewfinder-range-track" aria-hidden="true"><div id="viewfinder-area-fill"></div></div>
+            <input id="viewfinder-area-min" class="viewfinder-area-thumb" type="range" min="0" max="9000" step="1" value="0" aria-label="全画面の面積の最小値">
+            <input id="viewfinder-area-max" class="viewfinder-area-thumb" type="range" min="0" max="9000" step="1" value="9000" aria-label="全画面の面積の最大値">
+          </div>
+        </div>
+        <div class="viewfinder-row viewfinder-intensity-row">
+          <div class="viewfinder-reading"><label for="viewfinder-intensity">Intensity <output id="viewfinder-intensity-value" for="viewfinder-intensity">128</output></label></div>
+          <input id="viewfinder-intensity" class="viewfinder-slider" type="range" min="0" max="255" step="1" value="128">
+        </div>
+        <button id="viewfinder-auto" type="button" aria-label="全画面の明るさを自動調整にする" aria-pressed="true">Auto :ON</button>
+      </section>
+    </div>
+
     <dialog id="settings-dialog" aria-labelledby="settings-title">
       <div class="dialog-header"><div><p class="eyebrow">APPEARANCE</p><h2 id="settings-title">表示設定</h2></div><button id="settings-close" class="icon-button dialog-close" type="button" aria-label="表示設定を閉じる"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
       <div class="dialog-body">
@@ -165,6 +192,7 @@
       <div class="dialog-header"><div><p class="eyebrow">QUICK GUIDE</p><h2 id="help-title">使い方</h2></div><button id="help-close" class="icon-button dialog-close" type="button" aria-label="使い方を閉じる"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
       <div class="dialog-body help-body">
         <ol class="guide-steps"><li><strong>画像を用意する</strong><p>「カメラを開始」を押し、カメラの使用を許可します。保存した写真やサンプル画像も使えます。</p></li><li><strong>細胞の輪郭を確認する</strong><p>まずAutoをオンにします。Autoはフレームごとに明るさのしきい値を調整します。必要ならスライダーを動かして手動に切り替えます。</p></li><li><strong>面積の範囲を絞る</strong><p>小さなノイズや大きな領域を除くように、最小・最大を調整します。検出した輪郭の個数が表示されます。</p></li></ol>
+        <section class="help-section"><h3>全画面のカメラビュー</h3><p>画像の右上にある「全画面」で、元のiOS版に近い操作画面へ切り替わります。右上に個数、下端にArea・Intensity・Autoを表示します。Areaの2つのつまみで面積の範囲を指定します。</p><p>画像の上半分をタップすると個数、下半分をタップすると操作パネルを表示・非表示にできます。「戻る」で概要画面に戻ります。カメラ映像と解析設定はそのまま引き継ぎます。</p><p>全画面のAutoボタンは自動調整を有効にします。Intensityを手動で動かすとAutoがオフになります。iPhoneのブラウザではアドレスバーが残る場合があります。ホーム画面から開くと、より広く表示できます。</p></section>
         <section class="help-section"><h3>結果を確認するときに</h3><p>画像の明るさと面積から輪郭を検出します。重なった細胞や内側の輪郭などにより、実際の個数と異なる場合があります。輪郭を見て、設定が適切か確認してください。</p><p>Areaの単位はpx²です。解析する画像の大きさを変えたときは、面積の範囲も調整してください。</p></section>
         <section class="help-section"><h3>ホーム画面から使う</h3><p>iPhone・iPadではSafariの共有メニューから「ホーム画面に追加」を選びます。「Webアプリとして開く」がある場合はオンにします。AndroidではChromeのメニューからインストールできます。</p></section>
         <section class="help-section"><h3>オフラインと画像の扱い</h3><p>初回は約11MBのファイルを取得するため通信が必要です。画面下に準備完了と表示された後は、通信のない場所でも使えます。ブラウザの保存データを消した場合は、もう一度通信して準備してください。</p><p>カメラ映像や選択した写真はこの端末内で処理し、解析のためにサーバーへ送信しません。</p></section>

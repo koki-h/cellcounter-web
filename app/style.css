@@ -269,3 +269,104 @@ input[type="color"]::-moz-color-swatch { border: 0; border-radius: 5px; }
 }
 [hidden] { display: none !important; }
 .camera-source { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+
+/* The camera view keeps the original app's image, count and compact controls. */
+.preview-header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 0 auto; margin-block: -10px; }
+#enter-viewfinder { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 44px; min-height: 44px; padding: 8px; border: 0; border-radius: 7px; background: transparent; color: #45675d; font-size: 11px; line-height: 1.3; white-space: nowrap; }
+#enter-viewfinder:hover { background: #edf3ed; color: var(--teal); }
+#enter-viewfinder svg { width: 16px; height: 16px; }
+
+body.is-viewfinder { position: fixed; inset: 0; width: 100%; height: 100vh; height: 100dvh; overflow: hidden; overscroll-behavior: none; background: #000; }
+body.is-viewfinder .app-shell { width: 100%; max-width: none; height: 100%; margin: 0; padding: 0; }
+body.is-viewfinder #workspace, body.is-viewfinder .workspace-grid { height: 100%; margin: 0; padding: 0; }
+body.is-viewfinder .workspace-grid { display: block; }
+body.is-viewfinder .preview-card { width: 100%; height: 100%; padding: 0; border: 0; border-radius: 0; background: #000; box-shadow: none; }
+body.is-viewfinder .site-header,
+body.is-viewfinder .workspace-heading,
+body.is-viewfinder .preview-header,
+body.is-viewfinder .preview-meta,
+body.is-viewfinder .source-actions,
+body.is-viewfinder .camera-picker,
+body.is-viewfinder .preview-bottom,
+body.is-viewfinder #controls-panel,
+body.is-viewfinder .feedback-row,
+body.is-viewfinder .site-footer,
+body.is-viewfinder .skip-link { display: none; }
+body.is-viewfinder #stage { position: fixed; inset: 0; z-index: 10; width: 100%; height: 100vh; height: 100dvh; min-height: 0; max-height: none; aspect-ratio: auto; margin: 0; border: 0; border-radius: 0; background: #000; touch-action: manipulation; }
+body.is-viewfinder #stage::before { display: none; }
+body.is-viewfinder #output { top: env(safe-area-inset-top); left: env(safe-area-inset-left); right: auto; bottom: auto; width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right)); height: calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom)); max-width: none; max-height: none; object-fit: contain; }
+body.is-viewfinder #count-panel { top: calc(env(safe-area-inset-top) + 5px); right: calc(env(safe-area-inset-right) + 5px); z-index: 2; min-width: 0; max-width: calc(100% - 90px - env(safe-area-inset-left) - env(safe-area-inset-right)); margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; backdrop-filter: none; pointer-events: none; }
+body.is-viewfinder #count-value { font-size: 57px; font-weight: 400; line-height: 1.1; letter-spacing: -2px; }
+body.is-viewfinder .count-label,
+body.is-viewfinder .count-unit,
+body.is-viewfinder #count-status,
+body.is-viewfinder #canvas-hint { display: none; }
+body.is-viewfinder .placeholder { padding: calc(env(safe-area-inset-top) + 80px) 24px calc(env(safe-area-inset-bottom) + 170px); }
+body.is-viewfinder .placeholder-title { font-size: 17px; }
+body.is-viewfinder .placeholder-description { font-size: 12px; }
+body.is-viewfinder #error-box { position: fixed; z-index: 30; top: calc(env(safe-area-inset-top) + 78px); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); max-height: 36vh; max-height: max(72px, calc(100dvh - 250px - env(safe-area-inset-top) - env(safe-area-inset-bottom))); margin: 0; overflow: auto; box-shadow: 0 3px 18px #0005; }
+
+#viewfinder-ui { --viewfinder-accent: #0a84ff; --viewfinder-rail: #ffffff66; --viewfinder-thumb: #fff; --viewfinder-left: max(8px, env(safe-area-inset-left)); --viewfinder-right: max(8px, env(safe-area-inset-right)); position: fixed; inset: 0; z-index: 20; color: #fff; pointer-events: none; }
+body:not(.is-viewfinder) #viewfinder-ui { display: none; }
+#viewfinder-ui button { color: var(--viewfinder-accent); font-size: 14px; font-weight: 400; line-height: 1.2; }
+#viewfinder-ui button:focus-visible { outline: 3px solid #96c7ff; outline-offset: 1px; }
+#viewfinder-exit { position: absolute; top: calc(env(safe-area-inset-top) + 5px); left: calc(env(safe-area-inset-left) + 5px); display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-width: 44px; min-height: 44px; padding: 8px 10px; border: 1px solid #ffffff40; border-radius: 8px; background: #0008; pointer-events: auto; }
+#viewfinder-ui #viewfinder-exit { color: #fff; font-size: 13px; }
+#viewfinder-exit:hover { background: #000b; }
+#viewfinder-exit svg { width: 18px; height: 18px; }
+#viewfinder-controls { position: absolute; left: 0; right: 0; bottom: 0; display: grid; grid-template-rows: 44px 44px 62px; height: calc(150px + env(safe-area-inset-bottom)); padding: 0 var(--viewfinder-right) env(safe-area-inset-bottom) var(--viewfinder-left); background: #0008; color: #fff; pointer-events: auto; user-select: none; -webkit-user-select: none; }
+.viewfinder-actions { display: flex; align-items: center; gap: 12px; min-width: 0; height: 44px; }
+.viewfinder-actions button, #viewfinder-auto { display: inline-flex; align-items: center; justify-content: flex-start; min-height: 44px; margin: 0; padding: 0 3px; border: 0; border-radius: 4px; background: transparent; white-space: nowrap; }
+.viewfinder-actions button:hover, #viewfinder-auto:hover { background: #ffffff10; }
+#viewfinder-settings { margin-right: auto; }
+.viewfinder-row { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; column-gap: 6px; min-width: 0; min-height: 44px; }
+.viewfinder-reading { display: flex; align-items: center; gap: 5px; min-width: 116px; min-height: 28px; white-space: nowrap; font-size: 16px; line-height: 1.3; }
+.viewfinder-reading output { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: 14px; font-variant-numeric: tabular-nums; letter-spacing: -.5px; }
+.viewfinder-intensity-row { align-items: start; }
+.viewfinder-intensity-row .viewfinder-reading { min-width: 145px; margin-top: 3px; }
+#viewfinder-auto { position: absolute; left: var(--viewfinder-left); bottom: env(safe-area-inset-bottom); min-width: 92px; }
+#viewfinder-auto span { color: #fff; }
+.viewfinder-range { --range-min: 0%; --range-max: 100%; position: relative; min-width: 0; height: 44px; }
+.viewfinder-range-track { position: absolute; top: 21px; left: 22px; right: 22px; height: 2px; border-radius: 2px; background: var(--viewfinder-rail); pointer-events: none; }
+#viewfinder-area-fill { position: absolute; top: 0; bottom: 0; left: var(--range-min); right: calc(100% - var(--range-max)); border-radius: inherit; background: var(--viewfinder-accent); }
+.viewfinder-area-thumb, .viewfinder-slider { display: block; width: 100%; min-width: 0; height: 44px; margin: 0; padding: 0; border: 0; border-radius: 0; appearance: none; -webkit-appearance: none; background: transparent; accent-color: var(--viewfinder-accent); touch-action: none; cursor: pointer; }
+.viewfinder-area-thumb { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+#viewfinder-area-max { z-index: 3; }
+#viewfinder-area-range[data-active="min"] #viewfinder-area-min,
+#viewfinder-area-range[data-active="max"] #viewfinder-area-max { z-index: 4; }
+.viewfinder-area-thumb::-webkit-slider-runnable-track { height: 2px; border: 0; background: transparent; }
+.viewfinder-area-thumb::-moz-range-track { height: 2px; border: 0; background: transparent; }
+.viewfinder-area-thumb::-moz-range-progress { height: 2px; background: transparent; }
+.viewfinder-slider::-webkit-slider-runnable-track { height: 2px; border: 0; border-radius: 2px; background: linear-gradient(to right, var(--viewfinder-accent) 0 var(--intensity-fill, 100%), var(--viewfinder-rail) var(--intensity-fill, 100%) 100%); }
+.viewfinder-slider::-moz-range-track { height: 2px; border: 0; border-radius: 2px; background: var(--viewfinder-rail); }
+.viewfinder-slider::-moz-range-progress { height: 2px; border-radius: 2px; background: var(--viewfinder-accent); }
+.viewfinder-area-thumb::-webkit-slider-thumb, .viewfinder-slider::-webkit-slider-thumb { box-sizing: border-box; width: 44px; height: 44px; margin-top: -21px; border: 9px solid transparent; border-radius: 50%; appearance: none; -webkit-appearance: none; background: var(--viewfinder-thumb); background-clip: padding-box; pointer-events: auto; cursor: grab; }
+.viewfinder-area-thumb::-moz-range-thumb, .viewfinder-slider::-moz-range-thumb { box-sizing: border-box; width: 44px; height: 44px; border: 9px solid transparent; border-radius: 50%; background: var(--viewfinder-thumb); background-clip: padding-box; pointer-events: auto; cursor: grab; }
+.viewfinder-area-thumb:active::-webkit-slider-thumb, .viewfinder-slider:active::-webkit-slider-thumb { cursor: grabbing; }
+.viewfinder-area-thumb:active::-moz-range-thumb, .viewfinder-slider:active::-moz-range-thumb { cursor: grabbing; }
+.viewfinder-area-thumb:focus-visible, .viewfinder-slider:focus-visible { outline: 2px solid #96c7ff; outline-offset: -2px; border-radius: 6px; }
+
+@media (max-width: 420px) {
+  .preview-header-actions { gap: 4px; }
+  #enter-viewfinder { padding-inline: 5px; font-size: 10px; }
+  #viewfinder-ui .viewfinder-actions button { font-size: 13px; }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  #viewfinder-controls { height: calc(140px + env(safe-area-inset-bottom)); grid-template-rows: 40px 40px 60px; }
+  .viewfinder-actions { height: 40px; }
+  .viewfinder-row { min-height: 40px; }
+  body.is-viewfinder .placeholder { padding-top: calc(env(safe-area-inset-top) + 65px); padding-bottom: calc(env(safe-area-inset-bottom) + 145px); }
+  body.is-viewfinder .cell-illustration { display: none; }
+  body.is-viewfinder .placeholder-description { margin-top: 5px; }
+  body.is-viewfinder #error-box { max-height: max(60px, calc(100dvh - 235px - env(safe-area-inset-top) - env(safe-area-inset-bottom))); }
+}
+
+@media (forced-colors: active) {
+  #viewfinder-ui { --viewfinder-accent: Highlight; --viewfinder-rail: GrayText; --viewfinder-thumb: ButtonText; }
+  #viewfinder-controls { background: Canvas; color: CanvasText; border-top: 1px solid CanvasText; }
+  #viewfinder-ui #viewfinder-exit { background: Canvas; color: ButtonText; border-color: ButtonText; }
+  .viewfinder-area-thumb::-webkit-slider-thumb, .viewfinder-slider::-webkit-slider-thumb { forced-color-adjust: none; }
+  .viewfinder-area-thumb::-moz-range-thumb, .viewfinder-slider::-moz-range-thumb { forced-color-adjust: none; }
+  .viewfinder-range-track, #viewfinder-area-fill { forced-color-adjust: none; }
+}

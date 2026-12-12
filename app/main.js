@@ -1,4 +1,5 @@
 import { DEFAULTS, normalizeSettings, readSettings, writeSettings, frameDimensions } from './settings.js';
+import { createViewfinder } from './viewfinder.js';
 
 const $ = id => document.getElementById(id);
 const ROOT = new URL('../', import.meta.url);
@@ -30,6 +31,17 @@ let serviceWorkerRegistration;
 let deferredInstall;
 let applyingUpdate = false;
 let imageObjectUrl = null;
+let viewfinderAreaLimit = Math.max(9000, settings.areaMax);
+const viewfinder = createViewfinder({ onEnter: () => {
+  viewfinderAreaLimit = Math.max(9000, settings.areaMax);
+  refreshSettings();
+  if (settings.auto && lastResult) refreshThreshold(lastResult.threshold);
+} });
+
+function refreshThreshold(value) {
+  for (const id of ['intensity', 'intensity-value', 'viewfinder-intensity', 'viewfinder-intensity-value']) $(id).value = value;
+  $('viewfinder-intensity').style.setProperty('--intensity-fill', `${value / 255 * 100}%`);
+}
 
 function say(text) { $('status-message').textContent = text; }
 function clearError() { $('error-box').hidden = true; $('error-box').textContent = ''; }
@@ -40,14 +52,26 @@ function invalidateCount() {
   lastResult = null;
 }
 function refreshSettings() {
-  $('intensity').value = settings.lightness;
-  $('intensity-value').value = settings.lightness;
+  refreshThreshold(settings.lightness);
   $('auto-threshold').setAttribute('aria-checked', String(settings.auto));
+  $('viewfinder-auto').setAttribute('aria-pressed', String(settings.auto));
+  $('viewfinder-auto').textContent = settings.auto ? 'Auto :ON' : 'Auto :OFF';
   for (const [id, key] of [['area-min', 'areaMin'], ['area-max', 'areaMax']]) {
     $(id).max = Math.max(30000, settings[key]);
     $(id).value = settings[key];
     $(id + '-number').value = settings[key];
   }
+  // Keep the scale stable during a drag, including values set in the overview.
+  viewfinderAreaLimit = Math.max(viewfinderAreaLimit, settings.areaMax);
+  for (const [id, key] of [['viewfinder-area-min', 'areaMin'], ['viewfinder-area-max', 'areaMax']]) {
+    $(id).max = viewfinderAreaLimit;
+    $(id).value = settings[key];
+  }
+  $('viewfinder-area-values').value = `${settings.areaMin}–${settings.areaMax}`;
+  const range = $('viewfinder-area-range');
+  range.style.setProperty('--range-min', `${settings.areaMin / viewfinderAreaLimit * 100}%`);
+  range.style.setProperty('--range-max', `${settings.areaMax / viewfinderAreaLimit * 100}%`);
+  if (settings.areaMin === settings.areaMax) range.dataset.active = settings.areaMin === 0 ? 'max' : 'min';
   $('resolution').value = settings.resolution;
   $('edge-color').value = settings.edgeColor;
   $('edge-opacity').value = settings.edgeOpacity * 100;
@@ -108,8 +132,7 @@ worker.addEventListener('message', ({ data: message }) => {
     $('processing-time').textContent = `${Math.round(message.elapsedMs)} ms`;
     $('canvas-hint').textContent = '画像の上部をタップで個数、下部をタップで調整を表示・非表示';
     if (settings.auto) {
-      $('intensity').value = message.threshold;
-      $('intensity-value').value = message.threshold;
+      refreshThreshold(message.threshold);
     }
     lastResult = { count: message.count, threshold: message.threshold, width: message.width, height: message.height };
   }
@@ -174,6 +197,8 @@ function cameraButtons(running) {
   $('start-camera').hidden = running;
   $('pause-camera').hidden = !running;
   $('stop-camera').hidden = !running;
+  $('viewfinder-start').hidden = running;
+  $('viewfinder-pause').hidden = !running;
   if (!running) $('camera-select-wrap').hidden = true;
 }
 function stopCamera({ preserve = true, announce = false } = {}) {
@@ -189,7 +214,9 @@ function stopCamera({ preserve = true, announce = false } = {}) {
   paused = false;
   cameraButtons(false);
   $('start-camera').disabled = false;
+  $('viewfinder-start').disabled = false;
   $('pause-camera').textContent = '一時停止';
+  $('viewfinder-pause').textContent = '一時停止';
   $('camera-state').textContent = source ? '静止画' : '待機中';
   epoch += 1;
   if (announce) say('カメラを停止しました。静止画の設定は引き続き調整できます。');
@@ -214,6 +241,7 @@ async function startCamera(deviceId) {
   stopCamera();
   const request = ++cameraRequest;
   $('start-camera').disabled = true;
+  $('viewfinder-start').disabled = true;
   $('camera-state').textContent = 'カメラを起動中';
   let acquired;
   try {
@@ -255,7 +283,12 @@ async function startCamera(deviceId) {
       stopCamera();
       showError(cameraError(error));
     }
-  } finally { if (request === cameraRequest) $('start-camera').disabled = false; }
+  } finally {
+    if (request === cameraRequest) {
+      $('start-camera').disabled = false;
+      $('viewfinder-start').disabled = false;
+    }
+  }
 }
 async function populateCameras(selected) {
   try {
@@ -280,6 +313,7 @@ async function togglePause() {
     cancelAnimationFrame(animationFrame);
     epoch += 1;
     $('pause-camera').textContent = '再開';
+    $('viewfinder-pause').textContent = '再開';
     $('camera-state').textContent = '一時停止';
     say('静止した画像で設定を調整できます。');
     requestAnalysis();
@@ -296,6 +330,7 @@ async function togglePause() {
       source = video;
       epoch += 1;
       $('pause-camera').textContent = '一時停止';
+      $('viewfinder-pause').textContent = '一時停止';
       $('camera-state').textContent = 'LIVE';
       say('カメラ映像を解析しています。');
       requestAnalysis();
@@ -343,6 +378,9 @@ async function openImage(url, label, isObjectUrl = false) {
 }
 
 $('start-camera').addEventListener('click', () => startCamera());
+$('viewfinder-start').addEventListener('click', () => startCamera());
+$('viewfinder-pause').addEventListener('click', togglePause);
+$('viewfinder-settings').addEventListener('click', () => $('settings-dialog').showModal());
 $('stop-camera').addEventListener('click', () => stopCamera({ announce: true }));
 $('pause-camera').addEventListener('click', togglePause);
 $('camera-select').addEventListener('change', event => startCamera(event.target.value));
@@ -357,6 +395,8 @@ $('image-input').addEventListener('change', event => {
   event.target.value = '';
 });
 $('intensity').addEventListener('input', event => settingsChanged({ auto: false, lightness: Number(event.target.value) }));
+$('viewfinder-intensity').addEventListener('input', event => settingsChanged({ auto: false, lightness: Number(event.target.value) }));
+$('viewfinder-auto').addEventListener('click', () => settingsChanged({ auto: true }));
 $('auto-threshold').addEventListener('click', () => settingsChanged({ auto: !settings.auto, lightness: Number($('intensity').value) }));
 for (const [id, key] of [['area-min', 'areaMin'], ['area-max', 'areaMax']]) {
   for (const suffix of ['', '-number']) $(id + suffix).addEventListener(suffix ? 'change' : 'input', event => {
@@ -368,6 +408,27 @@ for (const [id, key] of [['area-min', 'areaMin'], ['area-max', 'areaMax']]) {
     settingsChanged(patch);
   });
 }
+for (const [name, key] of [['min', 'areaMin'], ['max', 'areaMax']]) {
+  const input = $('viewfinder-area-' + name);
+  const selectHandle = () => { $('viewfinder-area-range').dataset.active = name; };
+  input.addEventListener('focus', selectHandle);
+  input.addEventListener('pointerdown', selectHandle);
+  input.addEventListener('input', event => {
+    const value = Number(event.target.value);
+    settingsChanged({ [key]: name === 'min' ? Math.min(value, settings.areaMax) : Math.max(value, settings.areaMin) });
+  });
+}
+$('viewfinder-area-range').addEventListener('pointerdown', event => {
+  if (event.target instanceof HTMLInputElement) return;
+  const rect = event.currentTarget.getBoundingClientRect();
+  const value = Math.round(Math.max(0, Math.min(1, (event.clientX - rect.left - 22) / Math.max(1, rect.width - 44))) * viewfinderAreaLimit);
+  const lowerDistance = Math.abs(value - settings.areaMin);
+  const upperDistance = Math.abs(value - settings.areaMax);
+  const name = lowerDistance === upperDistance ? (value >= settings.areaMax ? 'max' : 'min') : (lowerDistance < upperDistance ? 'min' : 'max');
+  const input = $('viewfinder-area-' + name);
+  input.focus({ preventScroll: true });
+  settingsChanged(name === 'min' ? { areaMin: Math.min(value, settings.areaMax) } : { areaMax: Math.max(value, settings.areaMin) });
+});
 $('resolution').addEventListener('change', event => {
   settingsChanged({ resolution: event.target.value });
   say('解析サイズを変更しました。輪郭を確認し、必要に応じて面積の範囲を調整してください。');
@@ -387,8 +448,13 @@ $('stage').addEventListener('click', event => {
   if (output.hidden) return;
   const bounds = $('stage').getBoundingClientRect();
   const fraction = (event.clientY - bounds.top) / bounds.height;
-  if (fraction < 0.28) $('toggle-count').click();
-  else if (fraction > 0.75) $('toggle-controls').click();
+  if (viewfinder.active) {
+    if (fraction < 0.5) $('toggle-count').click();
+    else viewfinder.toggleControls();
+  } else {
+    if (fraction < 0.28) $('toggle-count').click();
+    else if (fraction > 0.75) $('toggle-controls').click();
+  }
 });
 for (const name of ['settings', 'help']) {
   const dialog = $(name + '-dialog');
