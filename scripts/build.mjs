@@ -29,7 +29,9 @@ async function filesIn(directory) {
   }
   return result;
 }
-const files = await filesIn(dist);
+// Pages upload artifacts omit dotfiles such as .nojekyll. Cache only served assets.
+const files = (await filesIn(dist)).filter(file =>
+  !path.relative(dist, file).split(path.sep).some(part => part.startsWith('.')));
 const digest = createHash('sha256');
 for (const file of files) digest.update(path.relative(dist, file)).update(await readFile(file));
 const buildId = '0.1.0-' + digest.digest('hex').slice(0, 12);
