@@ -1,0 +1,65 @@
+{
+  "nativeOpenCV": "4.12.0",
+  "source": "koki-h/CellCounter@418d1d2ed2a00111899ce6e50e08179b97f82b55/CellCounter/dummyCellImage.jpg",
+  "sourceSha256": "ea12efd2e787aa6ecde76c25e69fd7da9a22b4fc659678cfe3caac29e0a3cbec",
+  "fixture": "tests/fixtures/reference.png",
+  "fixtureSha256": "01895d4afece3338c9afbd0094392ac74b2ff064e8c09ed5cf52c40054fe22f9",
+  "width": 1200,
+  "height": 1600,
+  "rgbaSha256": "22a75e4a3250a3d2788c398e9c74c2ef83220c6bceee7e1f089ea882f84a1f12",
+  "note": "PNG fixes decoder output; compare unscaled full-frame RGBA pixels. This is algorithm parity, not biological ground truth or the original iOS display crop.",
+  "cases": [
+    {
+      "name": "auto-default",
+      "settings": {
+        "auto": true,
+        "lightness": 128,
+        "areaMin": 0,
+        "areaMax": 9000,
+        "edgeColor": "#37dd92",
+        "edgeOpacity": 1
+      },
+      "count": 2302,
+      "threshold": 117.0
+    },
+    {
+      "name": "manual-128",
+      "settings": {
+        "auto": false,
+        "lightness": 128,
+        "areaMin": 0,
+        "areaMax": 9000,
+        "edgeColor": "#37dd92",
+        "edgeOpacity": 1
+      },
+      "count": 1011,
+      "threshold": 128.0
+    },
+    {
+      "name": "auto-min-50",
+      "settings": {
+        "auto": true,
+        "lightness": 128,
+        "areaMin": 50,
+        "areaMax": 9000,
+        "edgeColor": "#37dd92",
+        "edgeOpacity": 1
+      },
+      "count": 225,
+      "threshold": 117.0
+    },
+    {
+      "name": "auto-area-100-5000",
+      "settings": {
+        "auto": true,
+        "lightness": 128,
+        "areaMin": 100,
+        "areaMax": 5000,
+        "edgeColor": "#37dd92",
+        "edgeOpacity": 1
+      },
+      "count": 214,
+      "threshold": 117.0
+    }
+  ]
+}
