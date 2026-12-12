@@ -1,0 +1,470 @@
+import { DEFAULTS, normalizeSettings, readSettings, writeSettings, frameDimensions } from './settings.js';
+
+const $ = id => document.getElementById(id);
+const ROOT = new URL('../', import.meta.url);
+let storage;
+try { storage = window.localStorage; } catch { storage = null; }
+let settings = readSettings(storage);
+const video = $('video');
+const output = $('output');
+const outputContext = output.getContext('2d');
+const capture = document.createElement('canvas');
+const captureContext = capture.getContext('2d', { willReadFrequently: true });
+const frozen = document.createElement('canvas');
+let source = null;
+let sourceKind = 'none';
+let stream = null;
+let paused = false;
+let busy = false;
+let pending = null;
+let epoch = 0;
+let serial = 0;
+let cameraRequest = 0;
+let pauseRequest = 0;
+let animationFrame = 0;
+let lastRequest = 0;
+let lastResult = null;
+let engineReady = false;
+let engineFailed = false;
+let serviceWorkerRegistration;
+let deferredInstall;
+let applyingUpdate = false;
+let imageObjectUrl = null;
+
+function say(text) { $('status-message').textContent = text; }
+function clearError() { $('error-box').hidden = true; $('error-box').textContent = ''; }
+function showError(text) { $('error-box').textContent = text; $('error-box').hidden = false; }
+function invalidateCount() {
+  $('count-value').textContent = '—';
+  $('count-status').textContent = source ? '解析しています' : '画像を選択してください';
+  lastResult = null;
+}
+function refreshSettings() {
+  $('intensity').value = settings.lightness;
+  $('intensity-value').value = settings.lightness;
+  $('auto-threshold').setAttribute('aria-checked', String(settings.auto));
+  for (const [id, key] of [['area-min', 'areaMin'], ['area-max', 'areaMax']]) {
+    $(id).max = Math.max(30000, settings[key]);
+    $(id).value = settings[key];
+    $(id + '-number').value = settings[key];
+  }
+  $('resolution').value = settings.resolution;
+  $('edge-color').value = settings.edgeColor;
+  $('edge-opacity').value = settings.edgeOpacity * 100;
+  $('count-color').value = settings.countColor;
+  $('count-opacity').value = settings.countOpacity * 100;
+  // CSSOM property updates work under a strict style-src policy (no HTML style attributes).
+  $('count-value').style.color = settings.countColor;
+  $('count-value').style.opacity = settings.countOpacity;
+}
+function settingsChanged(patch) {
+  settings = normalizeSettings({ ...settings, ...patch });
+  refreshSettings();
+  if (!writeSettings(storage, settings)) say('設定の保存ができません。この画面を開いている間はそのまま使えます。');
+  epoch += 1;
+  invalidateCount();
+  requestAnalysis();
+}
+
+const worker = new Worker(new URL('./vision-worker.js', import.meta.url));
+worker.addEventListener('message', ({ data: message }) => {
+  if (message.type === 'ready') {
+    engineReady = true;
+    $('engine-status').textContent = '準備完了';
+    $('engine-status').dataset.ready = 'true';
+    requestAnalysis();
+    return;
+  }
+  if (message.type === 'error') {
+    if (message.id && pending?.id !== message.id) return;
+    const obsolete = message.id && pending && pending.epoch !== epoch;
+    busy = false;
+    pending = null;
+    if (obsolete) { requestAnalysis(); return; }
+    if (!message.id) {
+      engineFailed = true;
+      $('engine-status').textContent = '準備できませんでした';
+      showError('画像処理を読み込めませんでした。通信を確認して、ページを開き直してください。');
+    } else {
+      showError(message.message || '画像処理に失敗しました。解析する画像の大きさを小さくして再試行してください。');
+      invalidateCount();
+      if (sourceKind === 'camera' && !paused) togglePause();
+    }
+    return;
+  }
+  if (message.type !== 'result' || !pending || message.id !== pending.id) return;
+  const accepted = pending.epoch === epoch;
+  busy = false;
+  pending = null;
+  if (accepted) {
+    output.width = message.width;
+    output.height = message.height;
+    outputContext.putImageData(new ImageData(new Uint8ClampedArray(message.data), message.width, message.height), 0, 0);
+    output.hidden = false;
+    $('placeholder').hidden = true;
+    $('count-value').textContent = message.count.toLocaleString('ja-JP');
+    $('count-status').textContent = settings.auto ? '明るさを自動調整' : '明るさを手動調整';
+    $('frame-size').textContent = `${message.width} × ${message.height} px`;
+    $('processing-time').textContent = `${Math.round(message.elapsedMs)} ms`;
+    $('canvas-hint').textContent = '画像の上部をタップで個数、下部をタップで調整を表示・非表示';
+    if (settings.auto) {
+      $('intensity').value = message.threshold;
+      $('intensity-value').value = message.threshold;
+    }
+    lastResult = { count: message.count, threshold: message.threshold, width: message.width, height: message.height };
+  }
+  // A setting or source may have changed while the previous frame was running.
+  if (!accepted) requestAnalysis();
+});
+worker.addEventListener('error', () => {
+  engineFailed = true;
+  busy = false;
+  pending = null;
+  stopCamera();
+  invalidateCount();
+  $('engine-status').textContent = '画像処理を停止しました';
+  showError('画像処理を続けられませんでした。ページを開き直し、解析サイズを小さくしてお試しください。');
+});
+
+function sourceSize() {
+  if (source === video) return { width: video.videoWidth, height: video.videoHeight };
+  return { width: source?.naturalWidth || source?.width || 0, height: source?.naturalHeight || source?.height || 0 };
+}
+function requestAnalysis() {
+  if (!source || busy || !engineReady || engineFailed) return;
+  if (source === video && (paused || video.readyState < 2 || document.hidden)) return;
+  try {
+    const original = sourceSize();
+    if (!original.width || !original.height) return;
+    const size = frameDimensions(original.width, original.height, settings.resolution);
+    capture.width = size.width;
+    capture.height = size.height;
+    captureContext.drawImage(source, 0, 0, size.width, size.height);
+    const frame = captureContext.getImageData(0, 0, size.width, size.height);
+    const id = ++serial;
+    pending = { id, epoch };
+    busy = true;
+    lastRequest = performance.now();
+    worker.postMessage({ type: 'process', id, data: frame.data.buffer, width: size.width, height: size.height, settings: { ...settings } }, [frame.data.buffer]);
+  } catch (error) {
+    showError(error.message || '画像を読み取れませんでした。');
+    if (sourceKind === 'camera' && !paused) togglePause();
+  }
+}
+function cameraLoop(now) {
+  if (sourceKind !== 'camera' || paused || !stream) return;
+  if (now - lastRequest > 120) requestAnalysis();
+  animationFrame = requestAnimationFrame(cameraLoop);
+}
+function preserveFrame() {
+  if (sourceKind !== 'camera' || !video.videoWidth || video.readyState < 2) return;
+  frozen.width = video.videoWidth;
+  frozen.height = video.videoHeight;
+  frozen.getContext('2d').drawImage(video, 0, 0);
+  source = frozen;
+}
+function stopTracks() {
+  const previous = stream;
+  stream = null;
+  if (previous) previous.getTracks().forEach(track => track.stop());
+  video.pause();
+  video.srcObject = null;
+}
+function cameraButtons(running) {
+  $('start-camera').hidden = running;
+  $('pause-camera').hidden = !running;
+  $('stop-camera').hidden = !running;
+  if (!running) $('camera-select-wrap').hidden = true;
+}
+function stopCamera({ preserve = true, announce = false } = {}) {
+  cameraRequest += 1;
+  if (preserve && sourceKind === 'camera') preserveFrame();
+  cancelAnimationFrame(animationFrame);
+  stopTracks();
+  if (sourceKind === 'camera') {
+    sourceKind = source === frozen ? 'snapshot' : 'none';
+    if (sourceKind === 'none') source = null;
+    $('source-label').textContent = source ? 'カメラの静止画' : '入力待ち';
+  }
+  paused = false;
+  cameraButtons(false);
+  $('start-camera').disabled = false;
+  $('pause-camera').textContent = '一時停止';
+  $('camera-state').textContent = source ? '静止画' : '待機中';
+  epoch += 1;
+  if (announce) say('カメラを停止しました。静止画の設定は引き続き調整できます。');
+  if (source) requestAnalysis();
+}
+function cameraError(error) {
+  const descriptions = {
+    NotAllowedError: 'カメラの使用が許可されていません。ブラウザのサイト設定でカメラを許可して、もう一度お試しください。',
+    NotFoundError: '利用できるカメラが見つかりません。「写真を開く」またはサンプル画像をお使いください。',
+    NotReadableError: 'カメラを開けませんでした。他のアプリでカメラを使っている場合は終了してお試しください。',
+    OverconstrainedError: '指定したカメラを利用できません。別のカメラを選ぶか、もう一度開始してください。',
+    SecurityError: 'この環境ではカメラを利用できません。HTTPSのURLをSafariまたはChromeで開いてください。',
+  };
+  return descriptions[error.name] || 'カメラを開始できませんでした。SafariまたはChromeで開くか、写真を選択してください。';
+}
+async function startCamera(deviceId) {
+  clearError();
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    showError('カメラを使うにはHTTPSのURLをSafariまたはChromeで開いてください。写真とサンプル画像は引き続き使えます。');
+    return;
+  }
+  stopCamera();
+  const request = ++cameraRequest;
+  $('start-camera').disabled = true;
+  $('camera-state').textContent = 'カメラを起動中';
+  let acquired;
+  try {
+    acquired = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: {
+        ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } }),
+        width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 },
+      },
+    });
+    if (request !== cameraRequest || document.hidden) { acquired.getTracks().forEach(track => track.stop()); return; }
+    stream = acquired;
+    video.srcObject = stream;
+    await video.play();
+    if (request !== cameraRequest) { acquired.getTracks().forEach(track => track.stop()); return; }
+    releaseImageUrl();
+    source = video;
+    sourceKind = 'camera';
+    paused = false;
+    epoch += 1;
+    invalidateCount();
+    cameraButtons(true);
+    $('camera-state').textContent = 'LIVE';
+    $('source-label').textContent = 'カメラ';
+    $('placeholder').hidden = true;
+    output.hidden = false;
+    outputContext.clearRect(0, 0, output.width, output.height);
+    say('輪郭を確認しながら、明るさと面積を調整してください。');
+    stream.getVideoTracks()[0].addEventListener('ended', () => {
+      if (stream === acquired) { stopCamera(); say('カメラの接続が終了しました。必要なら、もう一度開始してください。'); }
+    });
+    requestAnalysis();
+    cancelAnimationFrame(animationFrame);
+    animationFrame = requestAnimationFrame(cameraLoop);
+    await populateCameras(stream.getVideoTracks()[0].getSettings().deviceId);
+  } catch (error) {
+    acquired?.getTracks().forEach(track => track.stop());
+    if (request === cameraRequest) {
+      stopCamera();
+      showError(cameraError(error));
+    }
+  } finally { if (request === cameraRequest) $('start-camera').disabled = false; }
+}
+async function populateCameras(selected) {
+  try {
+    const devices = (await navigator.mediaDevices.enumerateDevices()).filter(device => device.kind === 'videoinput');
+    $('camera-select').replaceChildren(...devices.map((device, index) => {
+      const option = document.createElement('option');
+      option.value = device.deviceId;
+      option.textContent = device.label || `カメラ ${index + 1}`;
+      option.selected = device.deviceId === selected;
+      return option;
+    }));
+    $('camera-select-wrap').hidden = devices.length < 2 || !stream;
+  } catch { $('camera-select-wrap').hidden = true; }
+}
+async function togglePause() {
+  if (!stream || sourceKind !== 'camera') return;
+  const pauseOperation = ++pauseRequest;
+  if (!paused) {
+    preserveFrame();
+    paused = true;
+    video.pause();
+    cancelAnimationFrame(animationFrame);
+    epoch += 1;
+    $('pause-camera').textContent = '再開';
+    $('camera-state').textContent = '一時停止';
+    say('静止した画像で設定を調整できます。');
+    requestAnalysis();
+  } else {
+    const resumingStream = stream;
+    const request = cameraRequest;
+    const stillCurrent = () => pauseOperation === pauseRequest
+      && stream === resumingStream && request === cameraRequest
+      && sourceKind === 'camera' && paused;
+    try {
+      await video.play();
+      if (!stillCurrent()) return;
+      paused = false;
+      source = video;
+      epoch += 1;
+      $('pause-camera').textContent = '一時停止';
+      $('camera-state').textContent = 'LIVE';
+      say('カメラ映像を解析しています。');
+      requestAnalysis();
+      animationFrame = requestAnimationFrame(cameraLoop);
+    } catch (error) { if (stillCurrent()) showError(cameraError(error)); }
+  }
+}
+function releaseImageUrl() { if (imageObjectUrl) { URL.revokeObjectURL(imageObjectUrl); imageObjectUrl = null; } }
+async function openImage(url, label, isObjectUrl = false) {
+  clearError();
+  stopCamera({ preserve: false });
+  const request = ++cameraRequest;
+  source = null;
+  sourceKind = 'none';
+  epoch += 1;
+  invalidateCount();
+  $('camera-state').textContent = '読み込み中';
+  const image = new Image();
+  try {
+    image.src = url;
+    await image.decode();
+    if (request !== cameraRequest) { if (isObjectUrl) URL.revokeObjectURL(url); return; }
+    frameDimensions(image.naturalWidth, image.naturalHeight, settings.resolution);
+    releaseImageUrl();
+    if (isObjectUrl) imageObjectUrl = url;
+    source = image;
+    sourceKind = 'image';
+    $('source-label').textContent = label;
+    $('camera-state').textContent = '静止画';
+    $('placeholder').hidden = true;
+    output.hidden = false;
+    output.width = 1; output.height = 1;
+    say(label === 'サンプル画像' ? '元のCellCounterのサンプルです。小さなノイズを除くには面積の最小値を上げてください。' : '写真を読み込みました。輪郭を確認しながら設定を調整してください。');
+    requestAnalysis();
+  } catch (error) {
+    if (isObjectUrl) URL.revokeObjectURL(url);
+    if (request === cameraRequest) {
+      $('camera-state').textContent = '待機中';
+      $('source-label').textContent = '入力待ち';
+      output.hidden = true;
+      $('placeholder').hidden = false;
+      showError(error.message.includes('画像が大き') ? error.message : 'この画像を読み込めませんでした。JPEG・PNGなどの写真でお試しください。');
+    }
+  }
+}
+
+$('start-camera').addEventListener('click', () => startCamera());
+$('stop-camera').addEventListener('click', () => stopCamera({ announce: true }));
+$('pause-camera').addEventListener('click', togglePause);
+$('camera-select').addEventListener('change', event => startCamera(event.target.value));
+$('sample-button').addEventListener('click', () => openImage(new URL('samples/original.jpg', ROOT).href, 'サンプル画像'));
+$('image-button').addEventListener('click', () => $('image-input').click());
+$('image-input').addEventListener('change', event => {
+  const file = event.target.files?.[0];
+  if (file) {
+    if (file.size > 30 * 1024 * 1024) showError('30MB以下の画像を選んでください。');
+    else openImage(URL.createObjectURL(file), file.name, true);
+  }
+  event.target.value = '';
+});
+$('intensity').addEventListener('input', event => settingsChanged({ auto: false, lightness: Number(event.target.value) }));
+$('auto-threshold').addEventListener('click', () => settingsChanged({ auto: !settings.auto, lightness: Number($('intensity').value) }));
+for (const [id, key] of [['area-min', 'areaMin'], ['area-max', 'areaMax']]) {
+  for (const suffix of ['', '-number']) $(id + suffix).addEventListener(suffix ? 'change' : 'input', event => {
+    const value = Math.max(0, Math.min(1000000, Number(event.target.value)));
+    if (!Number.isFinite(value)) { refreshSettings(); return; }
+    const patch = { [key]: value };
+    if (key === 'areaMin' && value > settings.areaMax) patch.areaMax = value;
+    if (key === 'areaMax' && value < settings.areaMin) patch.areaMin = value;
+    settingsChanged(patch);
+  });
+}
+$('resolution').addEventListener('change', event => {
+  settingsChanged({ resolution: event.target.value });
+  say('解析サイズを変更しました。輪郭を確認し、必要に応じて面積の範囲を調整してください。');
+});
+for (const [id, key] of [['edge-color', 'edgeColor'], ['count-color', 'countColor']]) $(id).addEventListener('input', event => settingsChanged({ [key]: event.target.value }));
+for (const [id, key] of [['edge-opacity', 'edgeOpacity'], ['count-opacity', 'countOpacity']]) $(id).addEventListener('input', event => settingsChanged({ [key]: Number(event.target.value) / 100 }));
+$('reset-settings').addEventListener('click', () => {
+  clearError();
+  settingsChanged({ ...DEFAULTS });
+  say('明るさ、面積、色、解析サイズを初期値に戻しました。');
+});
+for (const [button, panel] of [['toggle-count', 'count-panel'], ['toggle-controls', 'controls-panel']]) $(button).addEventListener('click', () => {
+  $(panel).hidden = !$(panel).hidden;
+  $(button).setAttribute('aria-pressed', String(!$(panel).hidden));
+});
+$('stage').addEventListener('click', event => {
+  if (output.hidden) return;
+  const bounds = $('stage').getBoundingClientRect();
+  const fraction = (event.clientY - bounds.top) / bounds.height;
+  if (fraction < 0.28) $('toggle-count').click();
+  else if (fraction > 0.75) $('toggle-controls').click();
+});
+for (const name of ['settings', 'help']) {
+  const dialog = $(name + '-dialog');
+  $(name + '-button').addEventListener('click', () => dialog.showModal());
+  $(name + '-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => { if (event.target === dialog) { const rect = dialog.getBoundingClientRect(); if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close(); } });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && (stream || $('start-camera').disabled)) {
+    stopCamera();
+    say('他の画面へ切り替えたためカメラを停止しました。「カメラを開始」で再開できます。');
+  } else if (!document.hidden && navigator.onLine) serviceWorkerRegistration?.update().catch(() => {});
+});
+window.addEventListener('pagehide', () => { stopCamera({ preserve: false }); });
+
+function checkOffline() {
+  const active = navigator.serviceWorker?.controller || serviceWorkerRegistration?.active;
+  active?.postMessage({ type: 'CHECK_OFFLINE' });
+}
+async function setupOffline() {
+  if (!('serviceWorker' in navigator) || !window.isSecureContext) {
+    $('offline-status').textContent = 'オフライン対応にはHTTPSで開いてください';
+    return;
+  }
+  navigator.serviceWorker.addEventListener('message', event => {
+    if (event.data?.type === 'OFFLINE_STATUS') {
+      $('offline-status').textContent = event.data.ready ? (navigator.onLine ? 'オフラインで利用できます' : 'オフラインで動作中') : 'オフラインの準備が完了していません';
+      $('offline-status').dataset.ready = String(event.data.ready);
+    }
+  });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (applyingUpdate) location.reload();
+    else checkOffline();
+  });
+  try {
+    const registration = await navigator.serviceWorker.register(new URL('sw.js', ROOT), { scope: ROOT.pathname, updateViaCache: 'none' });
+    serviceWorkerRegistration = registration;
+    const notifyUpdate = () => { if (registration.waiting && navigator.serviceWorker.controller) $('update-button').hidden = false; };
+    notifyUpdate();
+    registration.addEventListener('updatefound', () => {
+      const installing = registration.installing;
+      installing?.addEventListener('statechange', () => {
+        if (installing.state === 'installed') {
+          notifyUpdate();
+          navigator.serviceWorker.ready.then(checkOffline);
+        } else if (installing.state === 'redundant') $('offline-status').textContent = '保存を完了できませんでした。通信できる状態で開き直してください';
+      });
+    });
+    navigator.serviceWorker.ready.then(checkOffline);
+    setTimeout(() => {
+      if ($('offline-status').dataset.ready !== 'true') $('offline-status').textContent = 'オフライン用ファイルを準備中です。初回は通信が必要です';
+    }, 15000);
+  } catch {
+    $('offline-status').textContent = 'オフライン用の保存ができませんでした。オンラインでご利用ください';
+  }
+}
+$('update-button').addEventListener('click', () => {
+  if (stream) { say('更新前にカメラを停止してください。設定は保存されます。'); return; }
+  const waiting = serviceWorkerRegistration?.waiting;
+  if (!waiting) { $('update-button').hidden = true; return; }
+  applyingUpdate = true;
+  $('update-button').disabled = true;
+  waiting.postMessage({ type: 'ACTIVATE_UPDATE' });
+});
+window.addEventListener('online', () => { checkOffline(); serviceWorkerRegistration?.update().catch(() => {}); });
+window.addEventListener('offline', checkOffline);
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault(); deferredInstall = event; $('install-button').hidden = false;
+});
+$('install-button').addEventListener('click', async () => {
+  if (!deferredInstall) return;
+  deferredInstall.prompt();
+  await deferredInstall.userChoice;
+  deferredInstall = null; $('install-button').hidden = true;
+});
+window.addEventListener('appinstalled', () => { deferredInstall = null; $('install-button').hidden = true; });
+
+refreshSettings();
+setupOffline();

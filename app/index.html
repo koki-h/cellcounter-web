@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#102b35">
+    <meta name="description" content="カメラ映像や写真から細胞を数える、端末内で動くCellCounterのWeb版。">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'">
+    <title>CellCounter — 細胞カウント</title>
+    <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="./icons/apple-icon.png">
+    <link rel="manifest" href="./manifest.webmanifest">
+    <link rel="stylesheet" href="./style.css">
+    <script type="module" src="./main.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#workspace">カウント画面へ移動</a>
+    <div class="app-shell">
+      <header class="site-header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 40 40" fill="none"><circle cx="15" cy="15" r="8"/><circle cx="27" cy="25" r="6"/><circle cx="12" cy="29" r="3"/><circle cx="29" cy="10" r="2"/></svg>
+          </span>
+          <div>
+            <h1>CellCounter</h1>
+            <p class="brand-caption">WEB PREVIEW <span>v0.1</span></p>
+          </div>
+        </div>
+        <nav class="header-actions" aria-label="アプリのメニュー">
+          <button class="icon-button" id="help-button" type="button" aria-label="使い方を開く" title="使い方">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.7 8.8a2.4 2.4 0 0 1 4.6.9c0 1.8-2.3 1.9-2.3 3.6"/><path d="M12 16.5h.01"/></svg>
+            <span class="button-caption">使い方</span>
+          </button>
+          <button class="icon-button" id="settings-button" type="button" aria-label="表示設定を開く" title="表示設定">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="18" r="2"/></svg>
+            <span class="button-caption">表示設定</span>
+          </button>
+        </nav>
+      </header>
+
+      <main id="workspace">
+        <div class="workspace-heading">
+          <div><p class="eyebrow">OBSERVE &amp; COUNT</p><h2>映像から、細胞を数える。</h2></div>
+          <p class="privacy-note"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="10" width="12" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></svg>画像はこの端末内で処理します</p>
+        </div>
+
+        <div id="error-box" class="notice notice-error" role="alert" hidden></div>
+
+        <div class="workspace-grid">
+          <section class="preview-card" aria-label="画像とカウント結果">
+            <div class="preview-header">
+              <div class="source-indicator"><span class="indicator-dot" aria-hidden="true"></span><span id="source-label">入力待ち</span></div>
+              <span id="camera-state" class="state-label">待機中</span>
+            </div>
+            <div class="stage" id="stage">
+              <video id="video" class="camera-source" playsinline muted autoplay aria-hidden="true" tabindex="-1"></video>
+              <canvas id="output" width="1280" height="960" aria-label="解析画像。検出した細胞を輪郭線で表示します" hidden></canvas>
+              <div id="placeholder" class="placeholder">
+                <svg class="cell-illustration" viewBox="0 0 220 150" fill="none" aria-hidden="true">
+                  <path class="scan-corner" d="M35 42V25h17M168 25h17v17M185 108v17h-17M52 125H35v-17"/>
+                  <path class="cell-outline" d="M102 34c22-2 39 12 39 33s-13 35-35 36S69 92 66 73s14-37 36-39Z"/>
+                  <path class="cell-inner" d="M105 47c13-1 23 7 23 20s-8 23-22 23-24-8-25-20 10-22 24-23Z"/>
+                  <path class="cell-outline" d="M152 86c12-1 23 7 24 19s-8 21-20 22-23-8-23-19 7-21 19-22Z"/>
+                  <circle class="cell-inner" cx="155" cy="106" r="10"/>
+                  <circle class="small-cell" cx="58" cy="110" r="11"/>
+                  <circle class="small-cell" cx="158" cy="43" r="7"/>
+                  <path class="scan-line" d="M45 75h130"/>
+                </svg>
+                <p class="placeholder-title">カメラ、または写真から</p>
+                <p class="placeholder-description">下の「カメラを開始」で撮影を始めます。<br>サンプル画像でも操作を試せます。</p>
+              </div>
+              <div id="count-panel" class="count-panel">
+                <span class="count-label">検出数</span>
+                <div class="count-line"><output id="count-value" aria-label="検出した細胞数">—</output><span class="count-unit">個</span></div>
+                <span id="count-status" class="count-status">画像を選択してください</span>
+              </div>
+              <p id="canvas-hint" class="canvas-hint">輪郭と個数がここに表示されます</p>
+            </div>
+            <div class="preview-meta">
+              <span>解析サイズ <strong id="frame-size">—</strong></span>
+              <span>処理時間 <strong id="processing-time">—</strong></span>
+            </div>
+            <div class="source-actions">
+              <button id="start-camera" class="button button-primary" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 5-2 3H4a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-2l-2-3Z"/><circle cx="12" cy="13" r="4"/></svg>
+                カメラを開始
+              </button>
+              <button id="pause-camera" class="button button-primary" type="button" hidden>一時停止</button>
+              <button id="stop-camera" class="button button-secondary" type="button" hidden>カメラを停止</button>
+              <button id="sample-button" class="button button-secondary" type="button">サンプルで試す</button>
+              <button id="image-button" class="button button-quiet" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg>
+                写真を開く
+              </button>
+              <input id="image-input" type="file" accept="image/*" hidden>
+            </div>
+            <div id="camera-select-wrap" class="camera-picker" hidden><label for="camera-select">使用するカメラ</label><select id="camera-select"></select></div>
+            <div class="preview-bottom">
+              <div class="display-toggles" role="group" aria-label="画面の表示切り替え">
+                <button id="toggle-count" class="text-button" type="button" aria-pressed="true">個数を表示</button>
+                <span class="toggle-divider" aria-hidden="true"></span>
+                <button id="toggle-controls" class="text-button" type="button" aria-pressed="true">調整を表示</button>
+              </div>
+              <span id="engine-status" class="engine-status">画像処理を準備しています</span>
+            </div>
+          </section>
+
+          <aside id="controls-panel" class="controls-card" aria-labelledby="controls-title">
+            <div class="controls-heading"><p class="eyebrow">DETECTION</p><h2 id="controls-title">検出の調整</h2><p>輪郭を見ながら、細胞に合わせます。</p></div>
+
+            <section class="control-section" aria-labelledby="intensity-title">
+              <div class="control-title-row">
+                <div><h3 id="intensity-title">明るさ</h3><span class="control-english">Intensity</span></div>
+                <button id="auto-threshold" class="auto-switch" type="button" role="switch" aria-checked="true" aria-label="明るさの自動調整"><span class="switch-track" aria-hidden="true"><span></span></span><span>Auto</span></button>
+              </div>
+              <div class="range-reading"><label for="intensity">しきい値</label><output id="intensity-value" for="intensity">128</output></div>
+              <input id="intensity" class="range-input" type="range" min="0" max="255" step="1" value="128" aria-describedby="intensity-help">
+              <div class="range-endpoints" aria-hidden="true"><span>0</span><span>255</span></div>
+              <p class="control-help" id="intensity-help">Autoでは映像に合わせて自動調整します。スライダーを動かすと手動に切り替わります。</p>
+            </section>
+
+            <section class="control-section" aria-labelledby="area-title">
+              <div class="control-title-row"><div><h3 id="area-title">細胞の面積</h3><span class="control-english">Area</span></div><span class="unit-label">px²</span></div>
+              <div class="area-control">
+                <div class="range-reading"><label for="area-min">最小</label><label class="sr-only" for="area-min-number">面積の最小値を数値で入力</label><input id="area-min-number" class="number-input" type="number" min="0" max="1000000" step="1" value="0" inputmode="numeric"></div>
+                <input id="area-min" class="range-input" type="range" min="0" max="30000" step="1" value="0" aria-describedby="area-help">
+              </div>
+              <div class="area-control">
+                <div class="range-reading"><label for="area-max">最大</label><label class="sr-only" for="area-max-number">面積の最大値を数値で入力</label><input id="area-max-number" class="number-input" type="number" min="0" max="1000000" step="1" value="9000" inputmode="numeric"></div>
+                <input id="area-max" class="range-input" type="range" min="0" max="30000" step="1" value="9000" aria-describedby="area-help">
+              </div>
+              <p class="control-help" id="area-help">この範囲の面積を持つ輪郭だけを数えます。数字を直接入力することもできます。</p>
+            </section>
+
+            <section class="control-section resolution-section" aria-labelledby="resolution-title">
+              <label class="select-label" id="resolution-title" for="resolution">解析する画像の大きさ</label>
+              <select id="resolution">
+                <option value="1280" selected>長辺 1280px</option>
+                <option value="1920">長辺 1920px</option>
+                <option value="960">長辺 960px</option>
+                <option value="native">元の解像度</option>
+              </select>
+              <details class="detail-note"><summary>画像サイズと面積の関係</summary><p>面積は解析画像の画素を基準にしています。画像サイズを変えたら、輪郭を確認して面積の範囲を調整してください。小さな細胞が分かりにくいときは解像度を上げます。</p></details>
+            </section>
+            <button id="reset-settings" class="reset-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>設定を初期値に戻す</button>
+          </aside>
+        </div>
+
+        <div class="feedback-row"><p id="status-message" class="status-message" aria-live="polite"></p><div class="update-actions"><button id="install-button" class="button button-secondary button-small" type="button" hidden>ホーム画面に追加</button><button id="update-button" class="button button-secondary button-small" type="button" hidden>新しいバージョンに更新</button></div></div>
+      </main>
+
+      <footer class="site-footer"><div class="footer-source"><a href="https://github.com/koki-h/CellCounter" target="_blank" rel="noopener noreferrer">CellCounter</a><span>九州大学 熱物質移動研究室<br class="mobile-break"> OPEN-SOURCE BIOWARE PROJECT</span></div><p id="offline-status" class="offline-status" aria-live="polite">オフライン準備中</p></footer>
+    </div>
+
+    <dialog id="settings-dialog" aria-labelledby="settings-title">
+      <div class="dialog-header"><div><p class="eyebrow">APPEARANCE</p><h2 id="settings-title">表示設定</h2></div><button id="settings-close" class="icon-button dialog-close" type="button" aria-label="表示設定を閉じる"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+      <div class="dialog-body">
+        <section class="color-section"><div class="color-row"><label for="edge-color">輪郭の色</label><input id="edge-color" type="color" value="#37dd92"></div><label class="opacity-label" for="edge-opacity">輪郭の不透明度</label><input id="edge-opacity" class="range-input" type="range" min="0" max="100" step="1" value="100"><div class="range-endpoints" aria-hidden="true"><span>透明</span><span>不透明</span></div></section>
+        <section class="color-section"><div class="color-row"><label for="count-color">個数の色</label><input id="count-color" type="color" value="#ffffff"></div><label class="opacity-label" for="count-opacity">個数の不透明度</label><input id="count-opacity" class="range-input" type="range" min="0" max="100" step="1" value="100"><div class="range-endpoints" aria-hidden="true"><span>透明</span><span>不透明</span></div></section>
+        <p class="dialog-note">変更した設定は、この端末に自動保存されます。</p>
+      </div>
+    </dialog>
+
+    <dialog id="help-dialog" aria-labelledby="help-title">
+      <div class="dialog-header"><div><p class="eyebrow">QUICK GUIDE</p><h2 id="help-title">使い方</h2></div><button id="help-close" class="icon-button dialog-close" type="button" aria-label="使い方を閉じる"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div>
+      <div class="dialog-body help-body">
+        <ol class="guide-steps"><li><strong>画像を用意する</strong><p>「カメラを開始」を押し、カメラの使用を許可します。保存した写真やサンプル画像も使えます。</p></li><li><strong>細胞の輪郭を確認する</strong><p>まずAutoをオンにします。Autoはフレームごとに明るさのしきい値を調整します。必要ならスライダーを動かして手動に切り替えます。</p></li><li><strong>面積の範囲を絞る</strong><p>小さなノイズや大きな領域を除くように、最小・最大を調整します。検出した輪郭の個数が表示されます。</p></li></ol>
+        <section class="help-section"><h3>結果を確認するときに</h3><p>画像の明るさと面積から輪郭を検出します。重なった細胞や内側の輪郭などにより、実際の個数と異なる場合があります。輪郭を見て、設定が適切か確認してください。</p><p>Areaの単位はpx²です。解析する画像の大きさを変えたときは、面積の範囲も調整してください。</p></section>
+        <section class="help-section"><h3>ホーム画面から使う</h3><p>iPhone・iPadではSafariの共有メニューから「ホーム画面に追加」を選びます。「Webアプリとして開く」がある場合はオンにします。AndroidではChromeのメニューからインストールできます。</p></section>
+        <section class="help-section"><h3>オフラインと画像の扱い</h3><p>初回は約11MBのファイルを取得するため通信が必要です。画面下に準備完了と表示された後は、通信のない場所でも使えます。ブラウザの保存データを消した場合は、もう一度通信して準備してください。</p><p>カメラ映像や選択した写真はこの端末内で処理し、解析のためにサーバーへ送信しません。</p></section>
+        <p class="dialog-note">元のiOS版と画像処理の考え方を引き継いだ試用版です。<a href="https://github.com/koki-h/CellCounter" target="_blank" rel="noopener noreferrer">元のプロジェクトを見る</a></p>
+      </div>
+    </dialog>
+    <noscript><div class="noscript-notice">CellCounterを使うには、ブラウザのJavaScriptを有効にしてください。</div></noscript>
+  </body>
+</html>
