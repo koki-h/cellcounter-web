@@ -137,17 +137,7 @@
                 <input id="area-max" class="range-input" type="range" min="0" max="9000" step="1" value="9000" aria-describedby="area-help">
               </div>
               <p class="control-help" id="area-help">この範囲の面積を持つ輪郭だけを数えます。0〜9000の範囲で、数字を直接入力することもできます。</p>
-            </section>
-
-            <section class="control-section resolution-section" aria-labelledby="resolution-title">
-              <label class="select-label" id="resolution-title" for="resolution">解析する画像の大きさ</label>
-              <select id="resolution">
-                <option value="1280" selected>長辺 1280px</option>
-                <option value="1920">長辺 1920px</option>
-                <option value="960">長辺 960px</option>
-                <option value="native">元の解像度</option>
-              </select>
-              <details class="detail-note"><summary>画像サイズと面積の関係</summary><p>面積は解析画像の画素を基準にしています。画像サイズを変えたら、輪郭を確認して面積の範囲を調整してください。小さな細胞が分かりにくいときは解像度を上げます。</p></details>
+              <details class="detail-note"><summary>画像サイズと面積の関係</summary><p>解析サイズは自動です。長辺1920px以下の画像は元の解像度で、それより大きい画像は縦横比を保って縮小します。面積は解析画像の画素を基準にしているため、入力画像が変わったら輪郭を確認して面積の範囲を調整してください。</p></details>
             </section>
             <button id="reset-settings" class="reset-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg>設定を初期値に戻す</button>
           </aside>
