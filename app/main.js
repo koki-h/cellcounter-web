@@ -26,6 +26,7 @@ let pauseRequest = 0;
 let animationFrame = 0;
 let lastRequest = 0;
 let lastResult = null;
+let lastCameraInfo = null;
 let engineReady = false;
 let engineFailed = false;
 let serviceWorkerRegistration;
@@ -49,6 +50,7 @@ function invalidateCount() {
   $('count-value').textContent = '—';
   $('count-status').textContent = source ? '解析しています' : '画像を選択してください';
   lastResult = null;
+  if ($('diagnostics').open) updateDiagnosticInfo();
 }
 function refreshSettings() {
   refreshThreshold(settings.lightness);
@@ -130,7 +132,8 @@ worker.addEventListener('message', ({ data: message }) => {
     if (settings.auto) {
       refreshThreshold(message.threshold);
     }
-    lastResult = { count: message.count, threshold: message.threshold, width: message.width, height: message.height };
+    lastResult = { count: message.count, threshold: message.threshold, width: message.width, height: message.height, epoch };
+    if ($('diagnostics').open) updateDiagnosticInfo();
   }
   // A setting or source may have changed while the previous frame was running.
   if (!accepted) requestAnalysis();
@@ -145,6 +148,54 @@ worker.addEventListener('error', () => {
   showError('画像処理を続けられませんでした。ページを開き直してお試しください。');
 });
 
+// Diagnostic export stays on the device and omits device/group IDs.
+function cameraInfo(track) {
+  if (!track) return null;
+  const s = track.getSettings();
+  const result = { label: track.label || 'カメラ' };
+  for (const key of ['width','height','frameRate','aspectRatio','facingMode','resizeMode','exposureMode','exposureTime','exposureCompensation','iso','whiteBalanceMode','focusMode','zoom']) {
+    if (typeof s[key] === 'number' || typeof s[key] === 'string') result[key] = s[key];
+  }
+  return result;
+}
+$('diagnostics').addEventListener('toggle', () => { if ($('diagnostics').open) updateDiagnosticInfo(); });
+function updateDiagnosticInfo() {
+  if (stream) lastCameraInfo = cameraInfo(stream.getVideoTracks()[0]);
+  const lines = [];
+  if (lastCameraInfo) lines.push(...Object.entries(lastCameraInfo).map(([k,v]) => k+': '+v));
+  if (lastResult && lastResult.epoch === epoch) {
+    lines.push('analysis: '+lastResult.width+' × '+lastResult.height+' px',
+      'Intensity: '+lastResult.threshold+' ('+(settings.auto?'Auto':'Manual')+')',
+      'Area: '+settings.areaMin+'–'+settings.areaMax,
+      'Count: '+lastResult.count);
+  }
+  $('diagnostic-info').textContent = lines.join('\n') || '解析結果がありません。';
+}
+$('save-input-png').addEventListener('click', () => {
+  // Stationary source: the completed analysis input cannot be overwritten by a live frame.
+  if (!source || source === video || busy || !lastResult || lastResult.epoch !== epoch) {
+    say('カメラを一時停止するか写真を開き、解析が終わってから保存してください。');
+    return;
+  }
+  if (capture.width !== lastResult.width || capture.height !== lastResult.height) {
+    say('解析結果が更新されてから保存してください。');
+    return;
+  }
+  try {
+    capture.toBlob(blob => {
+      if (!blob) { say('PNGの保存に失敗しました。'); return; }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'cellcounter-input-'+new Date().toISOString().replace(/[:.]/g,'-')+'.png';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      say('解析前のPNGを保存しました。画像は端末外に送信していません。');
+    },'image/png');
+  } catch { say('このブラウザではPNGを保存できませんでした。'); }
+});
 function sourceSize() {
   if (source === video) return { width: video.videoWidth, height: video.videoHeight };
   return { width: source?.naturalWidth || source?.width || 0, height: source?.naturalHeight || source?.height || 0 };
@@ -255,6 +306,7 @@ async function startCamera(deviceId) {
     await video.play();
     if (request !== cameraRequest) { acquired.getTracks().forEach(track => track.stop()); return; }
     releaseImageUrl();
+    lastCameraInfo = cameraInfo(acquired.getVideoTracks()[0]);
     source = video;
     sourceKind = 'camera';
     paused = false;
@@ -342,6 +394,7 @@ async function openImage(url, label, isObjectUrl = false) {
   const request = ++cameraRequest;
   source = null;
   sourceKind = 'none';
+  lastCameraInfo = null;
   epoch += 1;
   invalidateCount();
   $('camera-state').textContent = '読み込み中';
