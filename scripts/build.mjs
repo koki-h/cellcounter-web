@@ -15,6 +15,7 @@ await rm(path.join(dist, 'app/index.html'));
 await cp(path.join(root, 'public'), dist, { recursive: true });
 await cp(path.join(root, 'node_modules/@techstark/opencv-js/dist/opencv.js'), path.join(dist, 'vendor/opencv.js'));
 await cp(path.join(root, 'node_modules/@techstark/opencv-js/LICENSE'), path.join(dist, 'vendor/OPENCV-JS-LICENSE.txt'));
+await cp(path.join(root, 'node_modules/qrcode-generator/dist/qrcode.mjs'), path.join(dist, 'vendor/qrcode.js'));
 await cp(path.join(root, 'LICENSE'), path.join(dist, 'LICENSE.txt'));
 await cp(path.join(root, 'THIRD_PARTY_NOTICES.md'), path.join(dist, 'THIRD_PARTY_NOTICES.txt'));
 await writeFile(path.join(dist, '.nojekyll'), '');
