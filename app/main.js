@@ -1,5 +1,6 @@
 import { DEFAULTS, normalizeSettings, readSettings, writeSettings, frameDimensions } from './settings.js';
 import { createViewfinder } from './viewfinder.js';
+import { setupSharing } from './share.js';
 
 const $ = id => document.getElementById(id);
 const ROOT = new URL('../', import.meta.url);
@@ -533,4 +534,5 @@ $('install-button').addEventListener('click', async () => {
 window.addEventListener('appinstalled', () => { deferredInstall = null; $('install-button').hidden = true; });
 
 refreshSettings();
+setupSharing();
 setupOffline();
