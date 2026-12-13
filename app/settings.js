@@ -1,5 +1,6 @@
+export const AREA_LIMIT = 9000;
 export const DEFAULTS = Object.freeze({
-  auto: true, lightness: 128, areaMin: 0, areaMax: 9000,
+  auto: true, lightness: 128, areaMin: 0, areaMax: AREA_LIMIT,
   edgeColor: '#30df9c', edgeOpacity: 1, countColor: '#ffffff', countOpacity: 1,
   resolution: '1280',
 });
@@ -13,8 +14,8 @@ export function normalizeSettings(value = {}) {
   const result = {
     auto: typeof value.auto === 'boolean' ? value.auto : DEFAULTS.auto,
     lightness: Math.round(clamp(value.lightness, DEFAULTS.lightness, 0, 255)),
-    areaMin: Math.round(clamp(value.areaMin, DEFAULTS.areaMin, 0, 1000000)),
-    areaMax: Math.round(clamp(value.areaMax, DEFAULTS.areaMax, 0, 1000000)),
+    areaMin: Math.round(clamp(value.areaMin, DEFAULTS.areaMin, 0, AREA_LIMIT)),
+    areaMax: Math.round(clamp(value.areaMax, DEFAULTS.areaMax, 0, AREA_LIMIT)),
     edgeColor: color(value.edgeColor, DEFAULTS.edgeColor),
     edgeOpacity: clamp(value.edgeOpacity, DEFAULTS.edgeOpacity, 0, 1),
     countColor: color(value.countColor, DEFAULTS.countColor),
