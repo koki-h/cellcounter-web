@@ -50,6 +50,7 @@ function invalidateCount() {
   $('count-value').textContent = '—';
   $('count-status').textContent = source ? '解析しています' : '画像を選択してください';
   lastResult = null;
+  if ($('diagnostics').open) updateDiagnosticInfo();
 }
 function refreshSettings() {
   refreshThreshold(settings.lightness);
@@ -132,7 +133,7 @@ worker.addEventListener('message', ({ data: message }) => {
       refreshThreshold(message.threshold);
     }
     lastResult = { count: message.count, threshold: message.threshold, width: message.width, height: message.height, epoch };
-    updateDiagnosticInfo();
+    if ($('diagnostics').open) updateDiagnosticInfo();
   }
   // A setting or source may have changed while the previous frame was running.
   if (!accepted) requestAnalysis();
@@ -157,6 +158,7 @@ function cameraInfo(track) {
   }
   return result;
 }
+$('diagnostics').addEventListener('toggle', () => { if ($('diagnostics').open) updateDiagnosticInfo(); });
 function updateDiagnosticInfo() {
   if (stream) lastCameraInfo = cameraInfo(stream.getVideoTracks()[0]);
   const lines = [];
