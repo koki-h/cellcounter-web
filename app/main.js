@@ -1,4 +1,4 @@
-import { DEFAULTS, normalizeSettings, readSettings, writeSettings, frameDimensions } from './settings.js';
+import { AREA_LIMIT, DEFAULTS, normalizeSettings, readSettings, writeSettings, frameDimensions } from './settings.js';
 import { createViewfinder } from './viewfinder.js';
 import { setupSharing } from './share.js';
 
@@ -32,9 +32,7 @@ let serviceWorkerRegistration;
 let deferredInstall;
 let applyingUpdate = false;
 let imageObjectUrl = null;
-let viewfinderAreaLimit = Math.max(9000, settings.areaMax);
 const viewfinder = createViewfinder({ onEnter: () => {
-  viewfinderAreaLimit = Math.max(9000, settings.areaMax);
   refreshSettings();
   if (settings.auto && lastResult) refreshThreshold(lastResult.threshold);
 } });
@@ -58,20 +56,18 @@ function refreshSettings() {
   $('viewfinder-auto').setAttribute('aria-pressed', String(settings.auto));
   $('viewfinder-auto').textContent = settings.auto ? 'Auto :ON' : 'Auto :OFF';
   for (const [id, key] of [['area-min', 'areaMin'], ['area-max', 'areaMax']]) {
-    $(id).max = Math.max(30000, settings[key]);
+    $(id).max = AREA_LIMIT;
     $(id).value = settings[key];
     $(id + '-number').value = settings[key];
   }
-  // Keep the scale stable during a drag, including values set in the overview.
-  viewfinderAreaLimit = Math.max(viewfinderAreaLimit, settings.areaMax);
   for (const [id, key] of [['viewfinder-area-min', 'areaMin'], ['viewfinder-area-max', 'areaMax']]) {
-    $(id).max = viewfinderAreaLimit;
+    $(id).max = AREA_LIMIT;
     $(id).value = settings[key];
   }
   $('viewfinder-area-values').value = `${settings.areaMin}–${settings.areaMax}`;
   const range = $('viewfinder-area-range');
-  range.style.setProperty('--range-min', `${settings.areaMin / viewfinderAreaLimit * 100}%`);
-  range.style.setProperty('--range-max', `${settings.areaMax / viewfinderAreaLimit * 100}%`);
+  range.style.setProperty('--range-min', `${settings.areaMin / AREA_LIMIT * 100}%`);
+  range.style.setProperty('--range-max', `${settings.areaMax / AREA_LIMIT * 100}%`);
   if (settings.areaMin === settings.areaMax) range.dataset.active = settings.areaMin === 0 ? 'max' : 'min';
   $('resolution').value = settings.resolution;
   $('edge-color').value = settings.edgeColor;
@@ -401,7 +397,7 @@ $('viewfinder-auto').addEventListener('click', () => settingsChanged({ auto: tru
 $('auto-threshold').addEventListener('click', () => settingsChanged({ auto: !settings.auto, lightness: Number($('intensity').value) }));
 for (const [id, key] of [['area-min', 'areaMin'], ['area-max', 'areaMax']]) {
   for (const suffix of ['', '-number']) $(id + suffix).addEventListener(suffix ? 'change' : 'input', event => {
-    const value = Math.max(0, Math.min(1000000, Number(event.target.value)));
+    const value = Math.max(0, Math.min(AREA_LIMIT, Number(event.target.value)));
     if (!Number.isFinite(value)) { refreshSettings(); return; }
     const patch = { [key]: value };
     if (key === 'areaMin' && value > settings.areaMax) patch.areaMax = value;
@@ -422,7 +418,7 @@ for (const [name, key] of [['min', 'areaMin'], ['max', 'areaMax']]) {
 $('viewfinder-area-range').addEventListener('pointerdown', event => {
   if (event.target instanceof HTMLInputElement) return;
   const rect = event.currentTarget.getBoundingClientRect();
-  const value = Math.round(Math.max(0, Math.min(1, (event.clientX - rect.left - 22) / Math.max(1, rect.width - 44))) * viewfinderAreaLimit);
+  const value = Math.round(Math.max(0, Math.min(1, (event.clientX - rect.left - 22) / Math.max(1, rect.width - 44))) * AREA_LIMIT);
   const lowerDistance = Math.abs(value - settings.areaMin);
   const upperDistance = Math.abs(value - settings.areaMax);
   const name = lowerDistance === upperDistance ? (value >= settings.areaMax ? 'max' : 'min') : (lowerDistance < upperDistance ? 'min' : 'max');
