@@ -69,7 +69,6 @@ function refreshSettings() {
   range.style.setProperty('--range-min', `${settings.areaMin / AREA_LIMIT * 100}%`);
   range.style.setProperty('--range-max', `${settings.areaMax / AREA_LIMIT * 100}%`);
   if (settings.areaMin === settings.areaMax) range.dataset.active = settings.areaMin === 0 ? 'max' : 'min';
-  $('resolution').value = settings.resolution;
   $('edge-color').value = settings.edgeColor;
   $('edge-opacity').value = settings.edgeOpacity * 100;
   $('count-color').value = settings.countColor;
@@ -107,7 +106,7 @@ worker.addEventListener('message', ({ data: message }) => {
       $('engine-status').textContent = '準備できませんでした';
       showError('画像処理を読み込めませんでした。通信を確認して、ページを開き直してください。');
     } else {
-      showError(message.message || '画像処理に失敗しました。解析する画像の大きさを小さくして再試行してください。');
+      showError(message.message || '画像処理に失敗しました。ページを開き直して再試行してください。');
       invalidateCount();
       if (sourceKind === 'camera' && !paused) togglePause();
     }
@@ -143,7 +142,7 @@ worker.addEventListener('error', () => {
   stopCamera();
   invalidateCount();
   $('engine-status').textContent = '画像処理を停止しました';
-  showError('画像処理を続けられませんでした。ページを開き直し、解析サイズを小さくしてお試しください。');
+  showError('画像処理を続けられませんでした。ページを開き直してお試しください。');
 });
 
 function sourceSize() {
@@ -156,7 +155,7 @@ function requestAnalysis() {
   try {
     const original = sourceSize();
     if (!original.width || !original.height) return;
-    const size = frameDimensions(original.width, original.height, settings.resolution);
+    const size = frameDimensions(original.width, original.height);
     capture.width = size.width;
     capture.height = size.height;
     captureContext.drawImage(source, 0, 0, size.width, size.height);
@@ -178,9 +177,10 @@ function cameraLoop(now) {
 }
 function preserveFrame() {
   if (sourceKind !== 'camera' || !video.videoWidth || video.readyState < 2) return;
-  frozen.width = video.videoWidth;
-  frozen.height = video.videoHeight;
-  frozen.getContext('2d').drawImage(video, 0, 0);
+  const size = frameDimensions(video.videoWidth, video.videoHeight);
+  frozen.width = size.width;
+  frozen.height = size.height;
+  frozen.getContext('2d').drawImage(video, 0, 0, size.width, size.height);
   source = frozen;
 }
 function stopTracks() {
@@ -350,17 +350,31 @@ async function openImage(url, label, isObjectUrl = false) {
     image.src = url;
     await image.decode();
     if (request !== cameraRequest) { if (isObjectUrl) URL.revokeObjectURL(url); return; }
-    frameDimensions(image.naturalWidth, image.naturalHeight, settings.resolution);
+    const size = frameDimensions(image.naturalWidth, image.naturalHeight);
+    const reduced = size.width !== image.naturalWidth || size.height !== image.naturalHeight;
+    // Downsample once, rather than repeatedly scaling a large decoded photo.
+    let analysisSource = image;
+    if (reduced) {
+      const resized = document.createElement('canvas');
+      resized.width = size.width;
+      resized.height = size.height;
+      resized.getContext('2d').drawImage(image, 0, 0, size.width, size.height);
+      analysisSource = resized;
+    }
     releaseImageUrl();
-    if (isObjectUrl) imageObjectUrl = url;
-    source = image;
+    if (isObjectUrl) {
+      if (reduced) URL.revokeObjectURL(url);
+      else imageObjectUrl = url;
+    }
+    source = analysisSource;
     sourceKind = 'image';
     $('source-label').textContent = label;
     $('camera-state').textContent = '静止画';
     $('placeholder').hidden = true;
     output.hidden = false;
     output.width = 1; output.height = 1;
-    say(label === 'サンプル画像' ? '元のCellCounterのサンプルです。小さなノイズを除くには面積の最小値を上げてください。' : '写真を読み込みました。輪郭を確認しながら設定を調整してください。');
+    if (reduced) say(`画像を ${image.naturalWidth} × ${image.naturalHeight} px から ${size.width} × ${size.height} px に自動縮小しました。`);
+    else say(label === 'サンプル画像' ? '元のCellCounterのサンプルです。小さなノイズを除くには面積の最小値を上げてください。' : '写真を読み込みました。輪郭を確認しながら設定を調整してください。');
     requestAnalysis();
   } catch (error) {
     if (isObjectUrl) URL.revokeObjectURL(url);
@@ -369,7 +383,7 @@ async function openImage(url, label, isObjectUrl = false) {
       $('source-label').textContent = '入力待ち';
       output.hidden = true;
       $('placeholder').hidden = false;
-      showError(error.message.includes('画像が大き') ? error.message : 'この画像を読み込めませんでした。JPEG・PNGなどの写真でお試しください。');
+      showError('この画像を読み込めませんでした。JPEG・PNGなどの写真でお試しください。');
     }
   }
 }
@@ -426,16 +440,12 @@ $('viewfinder-area-range').addEventListener('pointerdown', event => {
   input.focus({ preventScroll: true });
   settingsChanged(name === 'min' ? { areaMin: Math.min(value, settings.areaMax) } : { areaMax: Math.max(value, settings.areaMin) });
 });
-$('resolution').addEventListener('change', event => {
-  settingsChanged({ resolution: event.target.value });
-  say('解析サイズを変更しました。輪郭を確認し、必要に応じて面積の範囲を調整してください。');
-});
 for (const [id, key] of [['edge-color', 'edgeColor'], ['count-color', 'countColor']]) $(id).addEventListener('input', event => settingsChanged({ [key]: event.target.value }));
 for (const [id, key] of [['edge-opacity', 'edgeOpacity'], ['count-opacity', 'countOpacity']]) $(id).addEventListener('input', event => settingsChanged({ [key]: Number(event.target.value) / 100 }));
 $('reset-settings').addEventListener('click', () => {
   clearError();
   settingsChanged({ ...DEFAULTS });
-  say('明るさ、面積、色、解析サイズを初期値に戻しました。');
+  say('明るさ、面積、色を初期値に戻しました。');
 });
 for (const [button, panel] of [['toggle-count', 'count-panel'], ['toggle-controls', 'controls-panel']]) $(button).addEventListener('click', () => {
   $(panel).hidden = !$(panel).hidden;
