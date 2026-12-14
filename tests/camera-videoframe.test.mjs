@@ -38,3 +38,21 @@ test('reject unsupported format, invalid geometry, layout or copy; release frame
  await assert.rejects(readVideoFrame({...source,fail:true},size,MockFrame),/copy failed/);
  assert.equal(MockFrame.closed,before+4);assert.equal(supportsVideoFrame(null),false);
 });
+
+test('Safari landscape NV12 with portrait video and missing rotation is accepted',async()=>{
+ const src={visibleRect:{width:4,height:2},displayWidth:4,displayHeight:2,rotation:0,format:'NV12',bytes:[1,2,3,4,5,6,7,8,128,128,128,128],layout:[{offset:0,stride:4},{offset:8,stride:4}]};
+ const result=await readVideoFrame(src,{width:2,height:4},MockFrame,()=>null);
+ assert.deepEqual(values(result),[5,1,6,2,7,3,8,4]);
+ assert.equal(result.metadata.appliedRotation,90);
+ assert.match(result.metadata.orientationSource,/low confidence/);
+});
+test('orientation reference distinguishes counterclockwise and caches confident direction',async()=>{
+ const src={visibleRect:{width:4,height:2},displayWidth:4,displayHeight:2,rotation:0,format:'NV12',bytes:[10,30,60,100,20,50,80,200,128,128,128,128],layout:[{offset:0,stride:4},{offset:8,stride:4}]};
+ const expected=[100,200,60,80,30,50,10,20];
+ const ref=new Uint8ClampedArray(24*24*4);
+ for(let y=0;y<24;y++)for(let x=0;x<24;x++){const v=expected[Math.floor(y/6)*2+Math.floor(x/12)];ref.set([v,v,v,255],(y*24+x)*4);}
+ const r=await readVideoFrame(src,{width:2,height:4},MockFrame,()=>ref);
+ assert.deepEqual(values(r),expected);assert.equal(r.metadata.appliedRotation,270);
+ const next=await readVideoFrame(src,{width:2,height:4},MockFrame,()=>{throw Error('should use cached orientation');});
+ assert.equal(next.metadata.orientationSource,'reference-cached');
+});
