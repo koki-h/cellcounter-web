@@ -29,7 +29,11 @@ self.addEventListener('fetch', event => {
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
-      return (await cache.match(new URL('./index.html', BASE).href)) || fetch(request);
+      const entryUrl = new URL('./index.html', BASE);
+      const isEntry = url.pathname === BASE.pathname || url.pathname === entryUrl.pathname;
+      // A test HTML page is a document of its own, not an SPA entry point.
+      const documentUrl = isEntry ? entryUrl : new URL(url.pathname, BASE.origin);
+      return (await cache.match(documentUrl.href)) || fetch(request);
     })());
   } else if (ASSET_URLS.has(url.href)) {
     event.respondWith((async () => {
