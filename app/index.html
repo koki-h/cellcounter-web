@@ -4,9 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#102b35">
-    <meta name="description" content="カメラ映像や写真から細胞を数える、端末内で動くCellCounterのWeb版。">
+    <meta name="description" content="CellCounter Webのカメラ入力を、WebGLと従来方式で比較するテスト版。">
+    <meta name="robots" content="noindex, nofollow">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'">
-    <title>CellCounter — 細胞カウント</title>
+    <title>CellCounter TEST — カメラ入力比較</title>
     <link rel="icon" href="./icons/icon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="./icons/apple-icon.png">
     <link rel="manifest" href="./manifest.webmanifest">
@@ -23,7 +24,7 @@
           </span>
           <div>
             <h1>CellCounter</h1>
-            <p class="brand-caption">WEB PREVIEW <span>v0.1</span></p>
+            <p class="brand-caption">CAMERA TEST <span id="test-build">__BUILD_ID__</span></p>
           </div>
         </div>
         <nav class="header-actions" aria-label="アプリのメニュー">
@@ -43,6 +44,7 @@
       </header>
 
       <main id="workspace">
+        <div class="experiment-banner"><strong>カメラ入力の比較テスト</strong><span>WebGLを初期選択しています。カメラを動かしたまま従来方式と切り替えて、Intensityと検出結果を比べてください。</span><a href="https://koki-h.github.io/cellcounter-web/" target="_blank" rel="noopener noreferrer">通常版を開く</a></div>
         <div class="workspace-heading">
           <div><p class="eyebrow">OBSERVE &amp; COUNT</p><h2>映像から、細胞を数える。</h2></div>
           <p class="privacy-note"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="10" width="12" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></svg>画像はこの端末内で処理します</p>
@@ -100,13 +102,30 @@
                 写真を開く
               </button>
               <input id="image-input" type="file" accept="image/*" hidden>
+              <button id="capture-photo-button" class="button button-secondary" type="button">カメラで写真を撮る</button>
+              <input id="capture-photo-input" type="file" accept="image/*" capture="environment" hidden>
             </div>
             <div id="camera-select-wrap" class="camera-picker" hidden><label for="camera-select">使用するカメラ</label><select id="camera-select"></select></div>
+            <section class="camera-experiment" aria-label="カメラ入力の比較設定">
+              <label for="capture-mode">カメラの入力方式</label>
+              <select id="capture-mode" aria-describedby="capture-mode-help capture-mode-status">
+                <option value="webgl" selected>WebGL（試験）</option>
+                <option value="canvas">従来方式（Canvas 2D）</option>
+              </select>
+              <p id="capture-mode-help">同じカメラ映像の読み取り方を切り替えます。Autoと面積の設定は共通です。写真を撮るボタンでは、端末の撮影画面から静止画を取り込みます。</p>
+              <p id="capture-mode-status" role="status">カメラ開始時の入力: WebGL（試験）</p>
+              <p id="capture-fallback" class="capture-fallback" role="alert" hidden></p>
+            </section>
             <details class="detail-note" id="diagnostics">
               <summary>解析の診断（任意）</summary>
               <p>カメラを一時停止するか写真を開き、解析が終わってから保存してください。輪郭を描く前の解析入力をPNGで保存します。外部には送信しません。</p>
               <pre id="diagnostic-info">解析結果がありません。</pre>
-              <button class="button button-secondary" id="save-input-png" type="button">解析前PNGを保存</button>
+              <div class="diagnostic-actions">
+                <button class="button button-secondary" id="copy-diagnostics" type="button">解析データをコピー</button>
+                <button class="button button-secondary" id="save-input-png" type="button">解析前PNGを保存</button>
+              </div>
+              <p id="diagnostic-copy-status" role="status" aria-live="polite"></p>
+              <textarea id="diagnostic-copy-text" aria-label="コピー用の解析データ" aria-describedby="diagnostic-copy-status" rows="10" readonly hidden></textarea>
             </details>
             <div class="preview-bottom">
               <div class="display-toggles" role="group" aria-label="画面の表示切り替え">
@@ -156,10 +175,12 @@
     </div>
 
     <div id="viewfinder-ui" hidden>
+      <span id="viewfinder-capture-note">TEST · カメラ入力比較</span>
       <button id="viewfinder-exit" type="button" aria-label="全画面を閉じて概要に戻る"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg><span>戻る</span></button>
       <section id="viewfinder-controls" aria-label="全画面の検出設定">
         <div class="viewfinder-actions">
           <button id="viewfinder-settings" type="button" aria-label="全画面の表示設定を開く">Config.</button>
+          <button id="viewfinder-capture-mode" type="button" aria-label="カメラ入力方式を切り替える">入力: WebGL</button>
           <button id="viewfinder-start" type="button">カメラを開始</button>
           <button id="viewfinder-pause" type="button" hidden>一時停止</button>
         </div>

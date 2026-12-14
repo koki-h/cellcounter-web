@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "CellCounter — 細胞カウンター",
-  "short_name": "CellCounter",
-  "description": "カメラ映像から細胞を数える、端末内で動作する細胞カウンター。",
+  "name": "CellCounter TEST — カメラ入力比較",
+  "short_name": "CC Test",
+  "description": "WebGLとCanvas 2Dのカメラ入力を比較するCellCounterの開発版。",
   "lang": "ja",
   "start_url": "./",
   "scope": "./",

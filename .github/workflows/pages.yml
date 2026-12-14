@@ -2,7 +2,7 @@ name: Test and publish GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, experiment/camera-webgl]
   pull_request:
   workflow_dispatch:
 
@@ -26,12 +26,12 @@ jobs:
       - run: npm test
       - run: npm run build
       - uses: actions/upload-pages-artifact@v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: dist
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:

@@ -5,7 +5,7 @@ export const DEFAULTS = Object.freeze({
   auto: true, lightness: 128, areaMin: 0, areaMax: AREA_LIMIT,
   edgeColor: '#30df9c', edgeOpacity: 1, countColor: '#ffffff', countOpacity: 1,
 });
-export const SETTINGS_KEY = 'cellcounter-web:settings:v1';
+export const SETTINGS_KEY = 'cellcounter-web:camera-test:settings:v1';
 const clamp = (value, fallback, min, max) => typeof value === 'number' && Number.isFinite(value)
   ? Math.min(max, Math.max(min, value)) : fallback;
 const color = (value, fallback) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value) ? value : fallback;
