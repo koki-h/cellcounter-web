@@ -10,7 +10,7 @@
 
 スマートフォン・タブレットのカメラで読み取ると、アプリを開けます。ホーム画面への追加は、開いた後に行えます。
 
-**カメラ入力試験版（VideoFrame Y/RGB直接 / WebGL / Canvas 2D）： [試験版を開く](https://koki-h.github.io/cellcounter-web/test/)**
+**カメラ入力試験版（VideoFrame Y/RGB直接・縦向き対応試験 / WebGL / Canvas 2D）： [試験版を開く](https://koki-h.github.io/cellcounter-web/test/)**
 
 試験版は `experiment/camera-webgl` ブランチから独立してビルドし、同じGitHub Pagesの `/test/` で一般公開します。通常版の画像処理は変更せず、設定キーとオフラインキャッシュを分離しています（同じオリジンなのでカメラ許可は共有される場合があります）。古い通常版が試験URLに表示される場合は、通常版の「新しいバージョンに更新」を適用してから試験版を開き直してください。
 
