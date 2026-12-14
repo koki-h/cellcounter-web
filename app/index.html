@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="#102b35">
-    <meta name="description" content="CellCounter Webのカメラ入力を、WebGLと従来方式で比較するテスト版。">
+    <meta name="description" content="CellCounter Webのカメラ入力を、VideoFrame、WebGLと従来方式で比較するテスト版。">
     <meta name="robots" content="noindex, nofollow">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'self'">
     <title>CellCounter TEST — カメラ入力比較</title>
@@ -44,7 +44,7 @@
       </header>
 
       <main id="workspace">
-        <div class="experiment-banner"><strong>カメラ入力の比較テスト</strong><span>WebGLを初期選択しています。カメラを動かしたまま従来方式と切り替えて、Intensityと検出結果を比べてください。</span><a href="https://koki-h.github.io/cellcounter-web/" target="_blank" rel="noopener noreferrer">通常版を開く</a></div>
+        <div class="experiment-banner"><strong>カメラ入力の比較テスト</strong><span>対応端末ではVideoFrameを初期選択します。カメラを動かしたままWebGL・従来方式と切り替えて、Intensityと検出結果を比べてください。</span><a href="https://koki-h.github.io/cellcounter-web/" target="_blank" rel="noopener noreferrer">通常版を開く</a></div>
         <div class="workspace-heading">
           <div><p class="eyebrow">OBSERVE &amp; COUNT</p><h2>映像から、細胞を数える。</h2></div>
           <p class="privacy-note"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="10" width="12" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2"/></svg>画像はこの端末内で処理します</p>
@@ -109,6 +109,7 @@
             <section class="camera-experiment" aria-label="カメラ入力の比較設定">
               <label for="capture-mode">カメラの入力方式</label>
               <select id="capture-mode" aria-describedby="capture-mode-help capture-mode-status">
+                <option value="videoframe">VideoFrame（試験）</option>
                 <option value="webgl" selected>WebGL（試験）</option>
                 <option value="canvas">従来方式（Canvas 2D）</option>
               </select>
@@ -180,7 +181,7 @@
       <section id="viewfinder-controls" aria-label="全画面の検出設定">
         <div class="viewfinder-actions">
           <button id="viewfinder-settings" type="button" aria-label="全画面の表示設定を開く">Config.</button>
-          <button id="viewfinder-capture-mode" type="button" aria-label="カメラ入力方式を切り替える">入力: WebGL</button>
+          <button id="viewfinder-capture-mode" type="button" aria-label="カメラ入力方式を切り替える">入力方式</button>
           <button id="viewfinder-start" type="button">カメラを開始</button>
           <button id="viewfinder-pause" type="button" hidden>一時停止</button>
         </div>

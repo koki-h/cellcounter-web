@@ -60,3 +60,6 @@ mainの公開ワークフローが通常版と開発版を一つの成果物に�
 
 - [WebGL 1.0仕様](https://registry.khronos.org/webgl/specs/latest/1.0/) — 映像テクスチャ、色変換、画素読み取り。リンク先の最新版はEditor’s Draftです。
 - [HTML Media Capture](https://www.w3.org/TR/html-media-capture/) — `capture=environment`による撮影入力。
+
+## VideoFrame直接読み取り（追加試験）
+対応端末では初期入力をVideoFrameとし、全画面の入力ボタンは VideoFrame → WebGL → Canvas 2D と循環します。HTMLVideoElement → new VideoFrame(video) → copyTo → RGBA → 既存Worker。Canvasは表示とPNG保存にのみ使用します。入力がRGB系の場合はネイティブ配置を読み、BGRAはチャンネル順を変更します。それ以外はRGBA/sRGBを要求します。診断に元形式・コピー形式・色空間・レンジを表示します。サイズや向きが一致しない場合やAPI非対応時には理由を表示しWebGL（さらに必要ならCanvas）に戻ります。YUV直接解析は未実装。解析前PNG保存は一時停止後に行います。Auto・Area・カメラ要求は変更していません。実機での有効性は未確認です。

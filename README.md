@@ -5,7 +5,7 @@
 `experiment/camera-webgl` は [Issue #3](https://github.com/koki-h/cellcounter-web/issues/3) の入力経路を調べるための開発ブランチです。
 テスト環境：<https://koki-h.github.io/cellcounter-web/test/>
 
-初期選択は **WebGL（試験）** です。カメラを動かしたまま **従来方式（Canvas 2D）** に切り替え、Intensity・輪郭・個数を比較できます。全画面では「入力」ボタンで切り替えます。「カメラで写真を撮る」では、対応端末の撮影画面から静止画を取り込みます。
+対応端末の初期選択は **VideoFrame（試験）** です。WebGL・従来方式も選べます。カメラを動かしたまま **従来方式（Canvas 2D）** に切り替え、Intensity・輪郭・個数を比較できます。全画面では「入力」ボタンで切り替えます。「カメラで写真を撮る」では、対応端末の撮影画面から静止画を取り込みます。
 
 大津の二値化やCLAHEは変更していません。実機での改善は未確認です。仕組み・比較手順・公開環境の分離は [カメラ入力テスト](docs/camera-input-experiment.md) を参照してください。
 

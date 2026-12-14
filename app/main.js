@@ -2,6 +2,7 @@ import { AREA_LIMIT, DEFAULTS, normalizeSettings, readSettings, writeSettings, f
 import { createViewfinder } from './viewfinder.js';
 import { setupSharing } from './share.js';
 import { createWebGLFrameReader } from './camera-webgl.js';
+import { readVideoFrame, supportsVideoFrame } from './camera-videoframe.js';
 
 const $ = id => document.getElementById(id);
 const ROOT = new URL('../', import.meta.url);
@@ -28,7 +29,9 @@ let animationFrame = 0;
 let lastRequest = 0;
 let lastResult = null;
 let lastCameraInfo = null;
-let inputMode = 'webgl';
+let inputMode = supportsVideoFrame() ? 'videoframe' : 'webgl';
+let lastDirectFrame = null;
+let frozenDirect = null;
 let webglReader = null;
 let frozenInputMode = null;
 let captureInputMode = null;
@@ -125,6 +128,7 @@ worker.addEventListener('message', ({ data: message }) => {
   if (message.type !== 'result' || !pending || message.id !== pending.id) return;
   const accepted = pending.epoch === epoch;
   const analyzedInputMode = pending.inputMode;
+  const analyzedMetadata = pending.metadata;
   busy = false;
   pending = null;
   if (accepted) {
@@ -141,7 +145,7 @@ worker.addEventListener('message', ({ data: message }) => {
     if (settings.auto) {
       refreshThreshold(message.threshold);
     }
-    lastResult = { count: message.count, threshold: message.threshold, width: message.width, height: message.height, epoch, id: message.id, inputMode: analyzedInputMode };
+    lastResult = { count: message.count, threshold: message.threshold, width: message.width, height: message.height, epoch, id: message.id, inputMode: analyzedInputMode, metadata: analyzedMetadata };
     refreshInputMode();
     if ($('diagnostics').open) updateDiagnosticInfo();
   }
@@ -160,11 +164,12 @@ worker.addEventListener('error', () => {
 
 // Diagnostic export stays on the device and omits device/group IDs.
 function inputModeName(mode) {
-  return mode === 'webgl' ? 'WebGL（試験）' : mode === 'canvas' ? '従来方式（Canvas 2D）' : '写真（Canvas 2D）';
+  return mode === 'videoframe' ? 'VideoFrame（試験）' : mode === 'webgl' ? 'WebGL（試験）' : mode === 'canvas' ? '従来方式（Canvas 2D）' : '写真（Canvas 2D）';
 }
 function refreshInputMode() {
   const isFrozen = source === frozen;
   $('capture-mode').value = inputMode;
+  $('capture-mode').querySelector('[value="videoframe"]').disabled = !supportsVideoFrame();
   $('capture-mode').disabled = isFrozen;
   $('viewfinder-capture-mode').disabled = isFrozen || sourceKind === 'image';
   const activeMode = isFrozen ? frozenInputMode : sourceKind === 'image' ? 'photo' : inputMode;
@@ -173,14 +178,15 @@ function refreshInputMode() {
     : sourceKind === 'image'
       ? '写真を解析中です。入力方式の切り替えはライブカメラに適用されます。'
       : `${source === video ? '現在の入力' : 'カメラ開始時の入力'}: ${inputModeName(activeMode)}`;
-  $('viewfinder-capture-mode').textContent = `入力: ${activeMode === 'webgl' ? 'WebGL' : activeMode === 'canvas' ? '従来' : '写真'}`;
+  $('viewfinder-capture-mode').textContent = `入力: ${activeMode === 'videoframe' ? 'VideoFrame' : activeMode === 'webgl' ? 'WebGL' : activeMode === 'canvas' ? '従来' : '写真'}`;
   $('capture-fallback').hidden = !fallbackReason;
   $('capture-fallback').textContent = fallbackReason;
-  $('viewfinder-capture-note').textContent = fallbackReason ? 'TEST · WebGLを利用できず従来方式で動作中' : 'TEST · カメラ入力比較';
+  $('viewfinder-capture-note').textContent = fallbackReason ? 'TEST · 入力方式の代替動作中' : 'TEST · カメラ入力比較';
 }
 function changeInputMode(mode) {
   if (source === frozen) return;
-  inputMode = mode === 'canvas' ? 'canvas' : 'webgl';
+  inputMode = mode === 'videoframe' && supportsVideoFrame() ? 'videoframe' : mode === 'canvas' ? 'canvas' : 'webgl';
+  lastDirectFrame = null;
   fallbackReason = '';
   epoch += 1;
   invalidateCount();
@@ -200,7 +206,7 @@ function readCameraFrame(size) {
       webglReader?.dispose();
       webglReader = null;
       inputMode = 'canvas';
-      fallbackReason = 'WebGL入力を利用できなかったため、従来方式に切り替えました。' + (error.message ? `（${error.message}）` : '');
+      fallbackReason = (fallbackReason ? fallbackReason+' ' : '')+'WebGL入力を利用できなかったため、従来方式に切り替えました。' + (error.message ? `（${error.message}）` : '');
       refreshInputMode();
     }
   }
@@ -221,7 +227,8 @@ function cameraInfo(track) {
 $('diagnostics').addEventListener('toggle', () => { if ($('diagnostics').open) updateDiagnosticInfo(); });
 function updateDiagnosticInfo() {
   if (stream) lastCameraInfo = cameraInfo(stream.getVideoTracks()[0]);
-  const lines = [];
+  const lines = ['VideoFrame.copyTo: '+(supportsVideoFrame()?'available':'unavailable')];
+  if (fallbackReason) lines.push('fallback: '+fallbackReason);
   if (lastCameraInfo) lines.push(...Object.entries(lastCameraInfo).map(([k,v]) => k+': '+v));
   if (lastResult && lastResult.epoch === epoch) {
     lines.push('input: '+inputModeName(lastResult.inputMode),
@@ -229,6 +236,7 @@ function updateDiagnosticInfo() {
       'Intensity: '+lastResult.threshold+' ('+(settings.auto?'Auto':'Manual')+')',
       'Area: '+settings.areaMin+'–'+settings.areaMax,
       'Count: '+lastResult.count);
+    if (lastResult.metadata) lines.push(...Object.entries(lastResult.metadata).map(([k,v])=>k+': '+v));
   }
   const text = lines.join('\n');
   $('diagnostic-info').textContent = text || '解析結果がありません。';
@@ -291,9 +299,11 @@ function sourceSize() {
   if (source === video) return { width: video.videoWidth, height: video.videoHeight };
   return { width: source?.naturalWidth || source?.width || 0, height: source?.naturalHeight || source?.height || 0 };
 }
-function requestAnalysis() {
+async function requestAnalysis() {
   if (!source || busy || !engineReady || engineFailed) return;
   if (source === video && (paused || video.readyState < 2 || document.hidden)) return;
+  const readEpoch = epoch;
+  const readSource = source;
   try {
     const original = sourceSize();
     if (!original.width || !original.height) return;
@@ -303,9 +313,37 @@ function requestAnalysis() {
       capture.height = size.height;
     }
     captureId = null;
-    let frame;
-    if (source === video) frame = readCameraFrame(size);
-    else {
+    let frame, metadata = null;
+    if (source === video && inputMode === 'videoframe') {
+      busy = true; // copyTo is asynchronous: never queue multiple camera reads.
+      lastRequest = performance.now();
+      let direct, failure;
+      try { direct = await readVideoFrame(video, size); }
+      catch (error) { failure = error; }
+      if (readEpoch !== epoch || readSource !== source || engineFailed || document.hidden) {
+        busy = false;
+        requestAnalysis();
+        return;
+      }
+      if (failure) {
+        inputMode = 'webgl';
+        fallbackReason = 'VideoFrame入力を利用できなかったためWebGLを試します。（'+failure.message+'）';
+        refreshInputMode();
+        frame = readCameraFrame(size);
+      } else {
+        metadata = direct.metadata;
+        frame = new ImageData(direct.data, size.width, size.height);
+        captureContext.putImageData(frame, 0, 0); // export only, not the analysis input
+        captureInputMode = 'videoframe';
+        lastDirectFrame = { ...direct, data: new Uint8ClampedArray(direct.data), epoch };
+      }
+    } else if (source === video) frame = readCameraFrame(size);
+    else if (source === frozen && frozenDirect) {
+      frame = new ImageData(new Uint8ClampedArray(frozenDirect.data), size.width, size.height);
+      captureContext.putImageData(frame, 0, 0);
+      metadata = frozenDirect.metadata;
+      captureInputMode = 'videoframe';
+    } else {
       captureContext.clearRect(0, 0, size.width, size.height);
       captureContext.drawImage(source, 0, 0, size.width, size.height);
       frame = captureContext.getImageData(0, 0, size.width, size.height);
@@ -313,7 +351,7 @@ function requestAnalysis() {
     }
     const id = ++serial;
     captureId = id;
-    pending = { id, epoch, inputMode: captureInputMode };
+    pending = { id, epoch, inputMode: captureInputMode, metadata };
     busy = true;
     lastRequest = performance.now();
     worker.postMessage({ type: 'process', id, data: frame.data.buffer, width: size.width, height: size.height, settings: { ...settings } }, [frame.data.buffer]);
@@ -338,7 +376,17 @@ function preserveFrame() {
     capture.width = size.width;
     capture.height = size.height;
     captureId = null;
-    const frame = readCameraFrame(size);
+    let frame;
+    frozenDirect = null;
+    if (inputMode === 'videoframe') {
+      if (!lastDirectFrame || lastDirectFrame.epoch !== epoch || lastDirectFrame.width !== size.width || lastDirectFrame.height !== size.height) {
+        say('VideoFrameの解析が終わってから一時停止してください。');
+        return false;
+      }
+      frozenDirect = lastDirectFrame;
+      frame = new ImageData(new Uint8ClampedArray(frozenDirect.data), size.width, size.height);
+      captureInputMode = 'videoframe';
+    } else frame = readCameraFrame(size);
     frozen.width = size.width;
     frozen.height = size.height;
     frozen.getContext('2d').putImageData(frame, 0, 0);
@@ -425,6 +473,8 @@ async function startCamera(deviceId) {
     if (request !== cameraRequest) { acquired.getTracks().forEach(track => track.stop()); return; }
     releaseImageUrl();
     lastCameraInfo = cameraInfo(acquired.getVideoTracks()[0]);
+    lastDirectFrame = null;
+    frozenDirect = null;
     source = video;
     sourceKind = 'camera';
     paused = false;
@@ -496,6 +546,8 @@ async function togglePause() {
       if (!stillCurrent()) return;
       paused = false;
       source = video;
+      lastDirectFrame = null;
+      frozenDirect = null;
       epoch += 1;
       invalidateCount();
       $('pause-camera').textContent = '一時停止';
@@ -585,7 +637,7 @@ for (const inputId of ['image-input', 'capture-photo-input']) $(inputId).addEven
   event.target.value = '';
 });
 $('capture-mode').addEventListener('change', event => changeInputMode(event.target.value));
-$('viewfinder-capture-mode').addEventListener('click', () => changeInputMode(inputMode === 'webgl' ? 'canvas' : 'webgl'));
+$('viewfinder-capture-mode').addEventListener('click', () => changeInputMode(inputMode === 'videoframe' ? 'webgl' : inputMode === 'webgl' ? 'canvas' : supportsVideoFrame() ? 'videoframe' : 'webgl'));
 $('intensity').addEventListener('input', event => settingsChanged({ auto: false, lightness: Number(event.target.value) }));
 $('viewfinder-intensity').addEventListener('input', event => settingsChanged({ auto: false, lightness: Number(event.target.value) }));
 $('viewfinder-auto').addEventListener('click', () => settingsChanged({ auto: true }));
