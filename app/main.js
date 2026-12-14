@@ -230,8 +230,37 @@ function updateDiagnosticInfo() {
       'Area: '+settings.areaMin+'–'+settings.areaMax,
       'Count: '+lastResult.count);
   }
-  $('diagnostic-info').textContent = lines.join('\n') || '解析結果がありません。';
+  const text = lines.join('\n');
+  $('diagnostic-info').textContent = text || '解析結果がありません。';
+  return text;
 }
+$('copy-diagnostics').addEventListener('click', async () => {
+  const button = $('copy-diagnostics');
+  const status = $('diagnostic-copy-status');
+  const field = $('diagnostic-copy-text');
+  // Keep one snapshot while live analysis continues, including for manual copying.
+  const text = updateDiagnosticInfo();
+  field.hidden = true;
+  status.textContent = '';
+  if (!text) {
+    status.textContent = 'カメラを開始するか写真を開いてからコピーしてください。';
+    return;
+  }
+  button.disabled = true;
+  try {
+    await navigator.clipboard.writeText(text);
+    status.textContent = '解析データをコピーしました。';
+  } catch {
+    field.value = text;
+    field.hidden = false;
+    field.focus();
+    field.select();
+    field.setSelectionRange(0, text.length);
+    status.textContent = '自動コピーできなかったため、下の解析データを選択しました。長押し、またはコピー操作でコピーしてください。';
+  } finally {
+    button.disabled = false;
+  }
+});
 $('save-input-png').addEventListener('click', () => {
   // Stationary source: the completed analysis input cannot be overwritten by a live frame.
   if (!source || source === video || busy || !lastResult || lastResult.epoch !== epoch) {

@@ -120,7 +120,12 @@
               <summary>解析の診断（任意）</summary>
               <p>カメラを一時停止するか写真を開き、解析が終わってから保存してください。輪郭を描く前の解析入力をPNGで保存します。外部には送信しません。</p>
               <pre id="diagnostic-info">解析結果がありません。</pre>
-              <button class="button button-secondary" id="save-input-png" type="button">解析前PNGを保存</button>
+              <div class="diagnostic-actions">
+                <button class="button button-secondary" id="copy-diagnostics" type="button">解析データをコピー</button>
+                <button class="button button-secondary" id="save-input-png" type="button">解析前PNGを保存</button>
+              </div>
+              <p id="diagnostic-copy-status" role="status" aria-live="polite"></p>
+              <textarea id="diagnostic-copy-text" aria-label="コピー用の解析データ" aria-describedby="diagnostic-copy-status" rows="10" readonly hidden></textarea>
             </details>
             <div class="preview-bottom">
               <div class="display-toggles" role="group" aria-label="画面の表示切り替え">

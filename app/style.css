@@ -147,6 +147,10 @@ select { border: 1px solid #dde7de; border-radius: 8px; background: #f9fbf7; col
 .camera-experiment .capture-fallback { color: #6e3810; }
 #diagnostics { margin: 12px 18px; font-size: 14px; color: #426058; }
 #diagnostic-info { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.diagnostic-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+#diagnostic-copy-status { margin-top: 8px; }
+#diagnostic-copy-status:empty { display: none; }
+#diagnostic-copy-text { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: #f9fbf7; font-family: monospace; font-size: 16px; line-height: 1.5; resize: vertical; }
 #viewfinder-capture-note { position: absolute; top: calc(env(safe-area-inset-top) + 78px); left: max(10px, env(safe-area-inset-left)); max-width: 66%; padding: 4px 7px; border-radius: 4px; background: #0009; font-size: 12px; line-height: 1.4; }
 body.is-viewfinder .experiment-banner, body.is-viewfinder .camera-experiment, body.is-viewfinder #diagnostics { display: none; }
 @media (max-width: 420px) {
