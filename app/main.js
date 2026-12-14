@@ -164,7 +164,7 @@ worker.addEventListener('error', () => {
 
 // Diagnostic export stays on the device and omits device/group IDs.
 function inputModeName(mode) {
-  return mode === 'videoframe' ? 'VideoFrame（試験）' : mode === 'webgl' ? 'WebGL（試験）' : mode === 'canvas' ? '従来方式（Canvas 2D）' : '写真（Canvas 2D）';
+  return mode === 'videoframe' ? 'VideoFrame（Y/RGB直接）' : mode === 'webgl' ? 'WebGL（試験）' : mode === 'canvas' ? '従来方式（Canvas 2D）' : '写真（Canvas 2D）';
 }
 function refreshInputMode() {
   const isFrozen = source === frozen;
