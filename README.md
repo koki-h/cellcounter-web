@@ -3,7 +3,7 @@
 ## このブランチ：カメラ入力の比較テスト
 
 `experiment/camera-webgl` は [Issue #3](https://github.com/koki-h/cellcounter-web/issues/3) の入力経路を調べるための開発ブランチです。
-テスト環境：<https://cellcounter-camera-test.earlysloth32769.chatgpt.site/>
+テスト環境：<https://koki-h.github.io/cellcounter-web/test/>
 
 初期選択は **WebGL（試験）** です。カメラを動かしたまま **従来方式（Canvas 2D）** に切り替え、Intensity・輪郭・個数を比較できます。全画面では「入力」ボタンで切り替えます。「カメラで写真を撮る」では、対応端末の撮影画面から静止画を取り込みます。
 

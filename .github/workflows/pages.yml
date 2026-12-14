@@ -2,7 +2,7 @@ name: Test and publish GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, experiment/camera-webgl]
   pull_request:
   workflow_dispatch:
 

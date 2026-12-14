@@ -4,7 +4,7 @@ Issue: <https://github.com/koki-h/cellcounter-web/issues/3>
 
 ブランチ: `experiment/camera-webgl`
 
-テストURL: <https://cellcounter-camera-test.earlysloth32769.chatgpt.site/>
+テストURL: <https://koki-h.github.io/cellcounter-web/test/>
 
 ## 目的と比較条件
 
@@ -50,11 +50,11 @@ npm run dev
 
 ## テスト環境
 
-通常版GitHub Pagesとは別オリジンのSitesに、開発ブランチのスナップショットを配備します。設定、カメラ許可、Service Worker、キャッシュは通常版と独立しています。Sitesは作成時の所有者限定アクセスを保っています。ホーム画面名は `CC Test`、画面にはTEST表示とビルドIDを表示します。
+通常版と同じGitHub Pagesの `/test/` にこのブランチを独立してビルド・公開します。アクセス制限はありません。設定キー、Service Workerのスコープ、キャッシュ、ホーム画面名は通常版と分離します。同じオリジンなのでカメラ許可はブラウザーによって共有されます。
 
-GitHubのブランチ更新とSitesの配備は別の操作です。このブランチを更新しただけではテストURLは更新されません。配備時には同じソースでビルドした`dist/`をSitesのルートに配置します。Sites側の`.openai/hosting.json`でサイトIDと静的ディレクトリ`dist`を指定します。
+mainの公開ワークフローが通常版と開発版を一つの成果物にまとめます。このブランチのpush時にCIを実行し、成功後にmain側の公開ワークフローが両版を再ビルドします。mainのActionsから手動実行もできます。旧通常版のService Workerが残っている場合は、通常版を更新してから試験URLを開いてください。
 
-このブランチではPagesのアップロードと配備を`refs/heads/main`に限定しています。Pull RequestのCIはテストとビルドを行います。テスト結果と実機での観察が揃うまで、通常版へのマージは行いません。
+実機での確認が済むまで、試験版の画像処理を通常版にマージしません。
 
 ## 一次資料
 
