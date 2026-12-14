@@ -35,9 +35,10 @@ const files = (await filesIn(dist)).filter(file =>
   !path.relative(dist, file).split(path.sep).some(part => part.startsWith('.')));
 const digest = createHash('sha256');
 for (const file of files) digest.update(path.relative(dist, file)).update(await readFile(file));
+const template = await readFile(path.join(root, 'scripts/sw-template.js'), 'utf8');
+digest.update('sw-template.js').update(template);
 const buildId = '0.1.0-' + digest.digest('hex').slice(0, 12);
 const urls = ['./', ...files.map(file => './' + path.relative(dist, file).split(path.sep).join('/'))];
-const template = await readFile(path.join(root, 'scripts/sw-template.js'), 'utf8');
 await writeFile(path.join(dist, 'sw.js'), template.replace('__BUILD_ID__', JSON.stringify(buildId)).replace('__PRECACHE__', JSON.stringify(urls)));
 await writeFile(path.join(dist, 'version.json'), JSON.stringify({ version: '0.1.0', build: buildId, opencv: '4.12.0' }) + '\n');
 console.log(`Built ${files.length} files + service worker (${buildId}). OpenCV is bundled locally; no runtime CDN.`);

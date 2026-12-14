@@ -27,6 +27,9 @@ self.addEventListener('fetch', event => {
   const url = new URL(request.url);
   if (url.origin !== BASE.origin || !url.pathname.startsWith(BASE.pathname)) return;
   if (request.mode === 'navigate') {
+    // Never serve the production entry point for the nested camera experiment.
+    const entry = new URL('./index.html', BASE);
+    if (url.pathname !== BASE.pathname && url.pathname !== entry.pathname) return;
     event.respondWith((async () => {
       const cache = await caches.open(CACHE_NAME);
       return (await cache.match(new URL('./index.html', BASE).href)) || fetch(request);
