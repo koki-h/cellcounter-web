@@ -18,6 +18,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
@@ -25,13 +27,38 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - run: npm run build
+      - name: Check out camera experiment
+        uses: actions/checkout@v6
+        with:
+          ref: experiment/camera-webgl
+          path: .camera-experiment
+          persist-credentials: false
+      - name: Test and build experiment
+        working-directory: .camera-experiment
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          npm run build
+      - name: Assemble and verify both sites
+        run: |
+          mkdir -p dist/test
+          cp -a .camera-experiment/dist/. dist/test/
+          test -s dist/index.html
+          test -s dist/test/index.html
+          test -s dist/test/app/camera-webgl.js
+          test -s dist/test/sw.js
+          test -s dist/test/vendor/opencv.js
+          grep -q 'CAMERA TEST' dist/test/index.html
+          grep -q 'cellcounter-web:camera-test:settings:v1' dist/test/app/settings.js
+          grep -q 'cellcounter-web:settings:v1' dist/app/settings.js
+          node -e 'const fs=require("fs"); const p=JSON.parse(fs.readFileSync("dist/version.json")); const t=JSON.parse(fs.readFileSync("dist/test/version.json")); if(t.experiment!=="camera-webgl" || p.experiment || p.build===t.build) process.exit(1); console.log({production:p,experiment:t})'
       - uses: actions/upload-pages-artifact@v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           path: dist
 
   deploy:
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions:
