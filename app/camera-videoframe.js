@@ -8,7 +8,12 @@ export function supportsVideoFrame(Frame = globalThis.VideoFrame) {
 const yuv = new Set(['NV12','I420','I420A','I422','I422A','I444','I444A']);
 const rgb = new Set(['RGBA','RGBX','BGRA','BGRX']);
 // Safari can expose unrotated landscape NV12 even when the video element is portrait.
-const orientationCache = new WeakMap();
+const orientationSessions = new WeakMap();
+export function resetVideoFrameOrientation(video) {
+  // Pending reads retain their old session object. When copyTo finishes they
+  // can only update that detached session, never the next camera's cache.
+  orientationSessions.delete(video);
+}
 const referenceEdge = 24;
 function orientationReference(video) {
   if (typeof document === 'undefined') return null;
@@ -66,7 +71,12 @@ export async function readVideoFrame(video, size, Frame = globalThis.VideoFrame,
       frame.displayWidth===w && frame.displayHeight===h;
     if (!exact && !implicit) throw Error('解析サイズと異なります（縮小・画素縦横比補正は未対応）');
     const key = [w,h,size.width,size.height,flip].join(':');
-    const cached = implicit ? orientationCache.get(video) : null;
+    let orientationSession = implicit ? orientationSessions.get(video) : null;
+    if (implicit && !orientationSession) {
+      orientationSession = { cached: null };
+      orientationSessions.set(video, orientationSession);
+    }
+    const cached = orientationSession?.cached;
     // Read reference before awaiting copyTo, as close in time as possible to new Frame(video).
     const reference = implicit && cached?.key!==key ? getReference(video) : null;
     const isY=yuv.has(native), isRGB=rgb.has(native);
@@ -84,7 +94,7 @@ export async function readVideoFrame(video, size, Frame = globalThis.VideoFrame,
     if(implicit){
       const sample=(x,y)=>{const i=plane.offset+y*plane.stride+x*bpp;return isY?bytes[i]:.299*bytes[i+(bgr?2:0)]+.587*bytes[i+1]+.114*bytes[i+(bgr?0:2)];};
       if(cached?.key===key){rotation=cached.rotation;orientationSource='reference-cached';}
-      else {const inferred=inferQuarterTurn(reference,sample,w,h,flip);rotation=inferred.rotation;orientationSource=inferred.confidence?'reference':'estimated (low confidence)';if(inferred.confidence)orientationCache.set(video,{key,rotation});}
+      else {const inferred=inferQuarterTurn(reference,sample,w,h,flip);rotation=inferred.rotation;orientationSource=inferred.confidence?'reference':'estimated (low confidence)';if(inferred.confidence)orientationSession.cached={key,rotation};}
     }
     for(let y=0;y<h;y++) for(let x=0;x<w;x++){
       let dx=x,dy=y;

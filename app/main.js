@@ -2,13 +2,15 @@ import { AREA_LIMIT, DEFAULTS, normalizeSettings, readSettings, writeSettings, f
 import { createViewfinder } from './viewfinder.js';
 import { setupSharing } from './share.js';
 import { createWebGLFrameReader } from './camera-webgl.js';
-import { readVideoFrame, supportsVideoFrame } from './camera-videoframe.js';
+import { readVideoFrame, supportsVideoFrame, resetVideoFrameOrientation } from './camera-videoframe.js';
+import { CAMERA_PROFILES, cameraProfile, readCameraProfile, writeCameraProfile, cameraConstraints, captureProfileStatus } from './camera-profiles.js';
 
 const $ = id => document.getElementById(id);
 const ROOT = new URL('../', import.meta.url);
 let storage;
 try { storage = window.localStorage; } catch { storage = null; }
 let settings = readSettings(storage);
+let selectedCameraProfile = readCameraProfile(storage);
 const video = $('video');
 const output = $('output');
 const outputContext = output.getContext('2d');
@@ -29,6 +31,9 @@ let animationFrame = 0;
 let lastRequest = 0;
 let lastResult = null;
 let lastCameraInfo = null;
+let activeCameraProfile = null;
+let cameraOpening = false;
+let cameraProfileError = '';
 let inputMode = supportsVideoFrame() ? 'videoframe' : 'webgl';
 let lastDirectFrame = null;
 let frozenDirect = null;
@@ -129,6 +134,7 @@ worker.addEventListener('message', ({ data: message }) => {
   const accepted = pending.epoch === epoch;
   const analyzedInputMode = pending.inputMode;
   const analyzedMetadata = pending.metadata;
+  const analyzedCamera = pending.camera;
   busy = false;
   pending = null;
   if (accepted) {
@@ -145,7 +151,7 @@ worker.addEventListener('message', ({ data: message }) => {
     if (settings.auto) {
       refreshThreshold(message.threshold);
     }
-    lastResult = { count: message.count, threshold: message.threshold, width: message.width, height: message.height, epoch, id: message.id, inputMode: analyzedInputMode, metadata: analyzedMetadata };
+    lastResult = { count: message.count, threshold: message.threshold, width: message.width, height: message.height, epoch, id: message.id, inputMode: analyzedInputMode, metadata: analyzedMetadata, camera: analyzedCamera };
     refreshInputMode();
     if ($('diagnostics').open) updateDiagnosticInfo();
   }
@@ -181,7 +187,55 @@ function refreshInputMode() {
   $('viewfinder-capture-mode').textContent = `入力: ${activeMode === 'videoframe' ? 'VideoFrame' : activeMode === 'webgl' ? 'WebGL' : activeMode === 'canvas' ? '従来' : '写真'}`;
   $('capture-fallback').hidden = !fallbackReason;
   $('capture-fallback').textContent = fallbackReason;
-  $('viewfinder-capture-note').textContent = fallbackReason ? 'TEST · 入力方式の代替動作中' : 'TEST · カメラ入力比較';
+  refreshCameraProfile();
+}
+function currentCameraCapture() {
+  if (!source || sourceKind === 'image') return null;
+  if (lastResult?.epoch === epoch && lastResult.camera) return lastResult.camera;
+  return activeCameraProfile && lastCameraInfo ? { profile: activeCameraProfile, settings: lastCameraInfo } : null;
+}
+function refreshCameraProfile() {
+  const selected = cameraProfile(selectedCameraProfile);
+  for (const id of ['camera-profile', 'settings-camera-profile']) {
+    $(id).value = selected.id;
+    $(id).disabled = cameraOpening;
+  }
+  const captured = currentCameraCapture();
+  const report = captured ? captureProfileStatus(captured.profile, captured.settings) : null;
+  let text = `次のカメラ開始: ${selected.label}。取得後に実際のサイズとfpsを表示します。`;
+  if (cameraOpening) text = `${selected.label}でカメラを起動しています…`;
+  else if (captured) {
+    const label = cameraProfile(captured.profile).label;
+    const detail = report.issues.length ? `。${report.issues.join('')}` : '';
+    text = `${source === video ? '要求' : '保存画像の取得条件'}: ${label}。${report.text}${detail}`;
+    if (source !== video) text += `。次のカメラ開始: ${selected.label}。`;
+  }
+  if (cameraProfileError) text = `${cameraProfileError} ${text}`;
+  for (const id of ['camera-profile-status', 'settings-camera-profile-status']) {
+    $(id).textContent = text;
+    $(id).dataset.match = cameraProfileError ? 'false' : cameraOpening || !report || report.matches === null ? 'unknown' : String(report.matches);
+  }
+  const note = cameraProfileError ? `${selected.label} · 取得できませんでした`
+    : sourceKind === 'image' ? '写真を解析中'
+    : cameraOpening ? `${selected.label} · 起動中`
+      : captured ? `${source === video ? '要求' : '静止画'} ${cameraProfile(captured.profile).label}${report.matches === false ? ' · 取得条件が異なります' : ''}`
+        : `${selected.label} · Config.で変更`;
+  $('viewfinder-capture-note').textContent = `TEST · ${note}${fallbackReason ? ' · 入力方式を代替中' : ''}`;
+}
+function changeCameraProfile(id) {
+  if (cameraOpening) { refreshCameraProfile(); return; }
+  const next = cameraProfile(id).id;
+  if (next === selectedCameraProfile) return;
+  const deviceId = stream?.getVideoTracks()[0]?.getSettings().deviceId;
+  const restart = !!stream;
+  selectedCameraProfile = next;
+  cameraProfileError = '';
+  clearError();
+  const saved = writeCameraProfile(storage, next);
+  refreshCameraProfile();
+  if ($('diagnostics').open) updateDiagnosticInfo();
+  if (restart) startCamera(deviceId);
+  else say(`次のカメラ開始時に${cameraProfile(next).label}を使います。${saved ? '' : 'この画面を閉じると取得設定は初期値に戻ります。'}`);
 }
 function changeInputMode(mode) {
   if (source === frozen) return;
@@ -222,14 +276,28 @@ function cameraInfo(track) {
   for (const key of ['width','height','frameRate','aspectRatio','facingMode','resizeMode','exposureMode','exposureTime','exposureCompensation','iso','whiteBalanceMode','focusMode','zoom']) {
     if (typeof s[key] === 'number' || typeof s[key] === 'string') result[key] = s[key];
   }
+  result.videoWidth = video.videoWidth;
+  result.videoHeight = video.videoHeight;
   return result;
 }
 $('diagnostics').addEventListener('toggle', () => { if ($('diagnostics').open) updateDiagnosticInfo(); });
 function updateDiagnosticInfo() {
-  if (stream) lastCameraInfo = cameraInfo(stream.getVideoTracks()[0]);
-  const lines = ['VideoFrame.copyTo: '+(supportsVideoFrame()?'available':'unavailable')];
+  const lines = ['build: '+$('test-build').textContent, 'VideoFrame.copyTo: '+(supportsVideoFrame()?'available':'unavailable')];
+  lines.push('selectedCameraProfile: '+selectedCameraProfile);
+  if (cameraProfileError) lines.push('captureError: '+cameraProfileError);
   if (fallbackReason) lines.push('fallback: '+fallbackReason);
-  if (lastCameraInfo) lines.push(...Object.entries(lastCameraInfo).map(([k,v]) => k+': '+v));
+  const captured = currentCameraCapture();
+  if (captured) {
+    const profile = cameraProfile(captured.profile);
+    const report = captureProfileStatus(captured.profile, captured.settings);
+    lines.push('requestedProfile: '+profile.id,
+      'requestedWidth: '+profile.width, 'requestedHeight: '+profile.height,
+      'requestedFrameRate: '+profile.frameRate, 'requestedFrameRateMax: '+profile.frameRate,
+      'requestedAspectRatio: '+profile.aspectLabel,
+      'captureProfileMatch: '+(report.matches === null ? 'unknown' : report.matches));
+    if (report.issues.length) lines.push('captureProfileNotes: '+report.issues.join(' / '));
+    lines.push(...Object.entries(captured.settings).map(([k,v]) => k+': '+v));
+  }
   if (lastResult && lastResult.epoch === epoch) {
     lines.push('input: '+inputModeName(lastResult.inputMode),
       'analysis: '+lastResult.width+' × '+lastResult.height+' px',
@@ -280,7 +348,8 @@ $('save-input-png').addEventListener('click', () => {
     return;
   }
   try {
-    const downloadName = `cellcounter-input-${lastResult.inputMode}-t${lastResult.threshold}-${new Date().toISOString().replace(/[:.]/g,'-')}.png`;
+    const profileName = lastResult.camera ? `-${lastResult.camera.profile.replace(':', 'x')}` : '';
+    const downloadName = `cellcounter-input-${lastResult.inputMode}${profileName}-t${lastResult.threshold}-${new Date().toISOString().replace(/[:.]/g,'-')}.png`;
     capture.toBlob(blob => {
       if (!blob) { say('PNGの保存に失敗しました。'); return; }
       const url = URL.createObjectURL(blob);
@@ -304,6 +373,9 @@ async function requestAnalysis() {
   if (source === video && (paused || video.readyState < 2 || document.hidden)) return;
   const readEpoch = epoch;
   const readSource = source;
+  const readCamera = source === video
+    ? { profile: activeCameraProfile, settings: cameraInfo(stream?.getVideoTracks()[0]) }
+    : source === frozen ? (frozenDirect?.camera || currentCameraCapture()) : null;
   try {
     const original = sourceSize();
     if (!original.width || !original.height) return;
@@ -335,7 +407,7 @@ async function requestAnalysis() {
         frame = new ImageData(direct.data, size.width, size.height);
         captureContext.putImageData(frame, 0, 0); // export only, not the analysis input
         captureInputMode = 'videoframe';
-        lastDirectFrame = { ...direct, data: new Uint8ClampedArray(direct.data), epoch };
+        lastDirectFrame = { ...direct, data: new Uint8ClampedArray(direct.data), epoch, camera: readCamera };
       }
     } else if (source === video) frame = readCameraFrame(size);
     else if (source === frozen && frozenDirect) {
@@ -351,7 +423,7 @@ async function requestAnalysis() {
     }
     const id = ++serial;
     captureId = id;
-    pending = { id, epoch, inputMode: captureInputMode, metadata };
+    pending = { id, epoch, inputMode: captureInputMode, metadata, camera: readCamera };
     busy = true;
     lastRequest = performance.now();
     worker.postMessage({ type: 'process', id, data: frame.data.buffer, width: size.width, height: size.height, settings: { ...settings } }, [frame.data.buffer]);
@@ -391,7 +463,7 @@ function preserveFrame() {
     frozen.height = size.height;
     frozen.getContext('2d').putImageData(frame, 0, 0);
     frozenInputMode = captureInputMode;
-    lastCameraInfo = cameraInfo(stream?.getVideoTracks()[0]);
+    lastCameraInfo = frozenDirect?.camera?.settings || cameraInfo(stream?.getVideoTracks()[0]);
     source = frozen;
     return true;
   } catch (error) {
@@ -405,6 +477,8 @@ function stopTracks() {
   if (previous) previous.getTracks().forEach(track => track.stop());
   video.pause();
   video.srcObject = null;
+  resetVideoFrameOrientation(video);
+  lastDirectFrame = null;
 }
 function cameraButtons(running) {
   $('start-camera').hidden = running;
@@ -425,6 +499,8 @@ function stopCamera({ preserve = true, announce = false } = {}) {
     $('source-label').textContent = source ? 'カメラの静止画' : '入力待ち';
   }
   paused = false;
+  cameraOpening = false;
+  if (!source) { lastCameraInfo = null; activeCameraProfile = null; }
   cameraButtons(false);
   $('start-camera').disabled = false;
   $('viewfinder-start').disabled = false;
@@ -448,24 +524,22 @@ function cameraError(error) {
 }
 async function startCamera(deviceId) {
   clearError();
+  cameraProfileError = '';
   if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
     showError('カメラを使うにはHTTPSのURLをSafariまたはChromeで開いてください。写真とサンプル画像は引き続き使えます。');
     return;
   }
   stopCamera();
   const request = ++cameraRequest;
+  const requestedProfile = selectedCameraProfile;
+  cameraOpening = true;
+  refreshCameraProfile();
   $('start-camera').disabled = true;
   $('viewfinder-start').disabled = true;
   $('camera-state').textContent = 'カメラを起動中';
   let acquired;
   try {
-    acquired = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: {
-        ...(deviceId ? { deviceId: { exact: deviceId } } : { facingMode: { ideal: 'environment' } }),
-        width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30, max: 30 },
-      },
-    });
+    acquired = await navigator.mediaDevices.getUserMedia(cameraConstraints(requestedProfile, deviceId));
     if (request !== cameraRequest || document.hidden) { acquired.getTracks().forEach(track => track.stop()); return; }
     stream = acquired;
     video.srcObject = stream;
@@ -473,6 +547,8 @@ async function startCamera(deviceId) {
     if (request !== cameraRequest) { acquired.getTracks().forEach(track => track.stop()); return; }
     releaseImageUrl();
     lastCameraInfo = cameraInfo(acquired.getVideoTracks()[0]);
+    activeCameraProfile = requestedProfile;
+    cameraOpening = false;
     lastDirectFrame = null;
     frozenDirect = null;
     source = video;
@@ -486,7 +562,7 @@ async function startCamera(deviceId) {
     $('placeholder').hidden = true;
     output.hidden = false;
     outputContext.clearRect(0, 0, output.width, output.height);
-    say('輪郭を確認しながら、明るさと面積を調整してください。');
+    say(`${cameraProfile(requestedProfile).label}で取得を要求しました。実際の取得設定を確認し、露出が落ち着いてから比較してください。`);
     stream.getVideoTracks()[0].addEventListener('ended', () => {
       if (stream === acquired) { stopCamera(); say('カメラの接続が終了しました。必要なら、もう一度開始してください。'); }
     });
@@ -498,12 +574,19 @@ async function startCamera(deviceId) {
     acquired?.getTracks().forEach(track => track.stop());
     if (request === cameraRequest) {
       stopCamera();
-      showError(cameraError(error));
+      cameraProfileError = error.name === 'OverconstrainedError'
+        ? `${cameraProfile(requestedProfile).label}でカメラを開始できませんでした。「カメラ取得」で別の設定を選んで開始してください。${error.constraint ? `（制約: ${error.constraint}）` : ''}`
+        : cameraError(error);
+      showError(cameraProfileError);
+      refreshCameraProfile();
+      if ($('diagnostics').open) updateDiagnosticInfo();
     }
   } finally {
     if (request === cameraRequest) {
+      cameraOpening = false;
       $('start-camera').disabled = false;
       $('viewfinder-start').disabled = false;
+      refreshCameraProfile();
     }
   }
 }
@@ -562,11 +645,13 @@ async function togglePause() {
 function releaseImageUrl() { if (imageObjectUrl) { URL.revokeObjectURL(imageObjectUrl); imageObjectUrl = null; } }
 async function openImage(url, label, isObjectUrl = false) {
   clearError();
+  cameraProfileError = '';
   stopCamera({ preserve: false });
   const request = ++cameraRequest;
   source = null;
   sourceKind = 'none';
   lastCameraInfo = null;
+  activeCameraProfile = null;
   epoch += 1;
   invalidateCount();
   $('camera-state').textContent = '読み込み中';
@@ -637,6 +722,15 @@ for (const inputId of ['image-input', 'capture-photo-input']) $(inputId).addEven
   event.target.value = '';
 });
 $('capture-mode').addEventListener('change', event => changeInputMode(event.target.value));
+for (const id of ['camera-profile', 'settings-camera-profile']) {
+  $(id).replaceChildren(...CAMERA_PROFILES.map(profile => {
+    const option = document.createElement('option');
+    option.value = profile.id;
+    option.textContent = profile.label;
+    return option;
+  }));
+  $(id).addEventListener('change', event => changeCameraProfile(event.target.value));
+}
 $('viewfinder-capture-mode').addEventListener('click', () => changeInputMode(inputMode === 'videoframe' ? 'webgl' : inputMode === 'webgl' ? 'canvas' : supportsVideoFrame() ? 'videoframe' : 'webgl'));
 $('intensity').addEventListener('input', event => settingsChanged({ auto: false, lightness: Number(event.target.value) }));
 $('viewfinder-intensity').addEventListener('input', event => settingsChanged({ auto: false, lightness: Number(event.target.value) }));
@@ -709,6 +803,16 @@ document.addEventListener('visibilitychange', () => {
   } else if (!document.hidden && navigator.onLine) serviceWorkerRegistration?.update().catch(() => {});
 });
 window.addEventListener('pagehide', () => { stopCamera({ preserve: false }); });
+function cameraOrientationChanged() {
+  resetVideoFrameOrientation(video);
+  if (source !== video) return;
+  lastDirectFrame = null;
+  epoch += 1;
+  invalidateCount();
+  requestAnalysis();
+}
+if (screen.orientation?.addEventListener) screen.orientation.addEventListener('change', cameraOrientationChanged);
+else window.addEventListener('orientationchange', cameraOrientationChanged);
 
 function checkOffline() {
   const active = navigator.serviceWorker?.controller || serviceWorkerRegistration?.active;

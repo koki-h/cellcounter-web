@@ -145,6 +145,11 @@ select { border: 1px solid #dde7de; border-radius: 8px; background: #f9fbf7; col
 .camera-experiment select { width: 100%; min-height: 44px; font-size: 16px; }
 .camera-experiment p { grid-column: 1 / -1; margin: 0; font-size: 14px; line-height: 1.6; color: #426058; }
 .camera-experiment .capture-fallback { color: #6e3810; }
+.capture-profile-section { display: grid; gap: 10px; padding-bottom: 20px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+.capture-profile-section label { font-weight: 600; font-size: 16px; }
+.capture-profile-section select { width: 100%; min-height: 44px; font-size: 16px; }
+.capture-profile-section p { margin: 0; font-size: 14px; line-height: 1.6; color: #426058; }
+#camera-profile-status[data-match="false"], #settings-camera-profile-status[data-match="false"] { color: #8a4510; font-weight: 600; }
 #diagnostics { margin: 12px 18px; font-size: 14px; color: #426058; }
 #diagnostic-info { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
 .diagnostic-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }

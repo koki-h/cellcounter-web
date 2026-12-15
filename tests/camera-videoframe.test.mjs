@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readVideoFrame,supportsVideoFrame} from '../app/camera-videoframe.js';
+import {readVideoFrame,supportsVideoFrame,resetVideoFrameOrientation} from '../app/camera-videoframe.js';
 class MockFrame {
  constructor(video){Object.assign(this,video);}
  allocationSize(...args){assert.equal(args.length,0);return this.bytes.length;}
@@ -54,5 +54,62 @@ test('orientation reference distinguishes counterclockwise and caches confident 
  const r=await readVideoFrame(src,{width:2,height:4},MockFrame,()=>ref);
  assert.deepEqual(values(r),expected);assert.equal(r.metadata.appliedRotation,270);
  const next=await readVideoFrame(src,{width:2,height:4},MockFrame,()=>{throw Error('should use cached orientation');});
+ assert.equal(next.metadata.orientationSource,'reference-cached');
+});
+
+function rotationFixture() {
+ const video={visibleRect:{width:4,height:2},displayWidth:4,displayHeight:2,rotation:0,format:'NV12',bytes:[10,30,60,100,20,50,80,200,128,128,128,128],layout:[{offset:0,stride:4},{offset:8,stride:4}]};
+ const clockwise=[20,10,50,30,80,60,200,100];
+ const counterclockwise=[100,200,60,80,30,50,10,20];
+ const reference=expected=>{
+  const ref=new Uint8ClampedArray(24*24*4);
+  for(let y=0;y<24;y++)for(let x=0;x<24;x++){
+   const value=expected[Math.floor(y/6)*2+Math.floor(x/12)];
+   ref.set([value,value,value,255],(y*24+x)*4);
+  }
+  return ref;
+ };
+ return {video,size:{width:2,height:4},clockwise,counterclockwise,reference};
+}
+
+test('reset rechecks orientation when a new camera has the same frame geometry',async()=>{
+ const {video,size,clockwise,counterclockwise,reference}=rotationFixture();
+ const first=await readVideoFrame(video,size,MockFrame,()=>reference(clockwise));
+ assert.deepEqual(values(first),clockwise);
+ assert.equal(first.metadata.appliedRotation,90);
+ assert.equal(first.metadata.orientationSource,'reference');
+
+ resetVideoFrameOrientation(video);
+ const next=await readVideoFrame(video,size,MockFrame,()=>reference(counterclockwise));
+ assert.deepEqual(values(next),counterclockwise);
+ assert.equal(next.metadata.appliedRotation,270);
+ assert.equal(next.metadata.orientationSource,'reference');
+ const cached=await readVideoFrame(video,size,MockFrame,()=>assert.fail('new direction should be cached'));
+ assert.deepEqual(values(cached),counterclockwise);
+ assert.equal(cached.metadata.orientationSource,'reference-cached');
+});
+
+test('a pending pre-reset copy cannot overwrite the new camera orientation',async()=>{
+ const {video,size,clockwise,counterclockwise,reference}=rotationFixture();
+ let release;
+ const barrier=new Promise(resolve=>{release=resolve;});
+ class DelayedFrame extends MockFrame {
+  async copyTo(data,...args) {
+   await barrier;
+   return super.copyTo(data,...args);
+  }
+ }
+ const oldRead=readVideoFrame(video,size,DelayedFrame,()=>reference(clockwise));
+ resetVideoFrameOrientation(video);
+ const current=await readVideoFrame(video,size,MockFrame,()=>reference(counterclockwise));
+ assert.deepEqual(values(current),counterclockwise);
+ assert.equal(current.metadata.orientationSource,'reference');
+
+ release();
+ const oldResult=await oldRead;
+ assert.deepEqual(values(oldResult),clockwise);
+ const next=await readVideoFrame(video,size,MockFrame,()=>assert.fail('current camera direction should remain cached'));
+ assert.deepEqual(values(next),counterclockwise);
+ assert.equal(next.metadata.appliedRotation,270);
  assert.equal(next.metadata.orientationSource,'reference-cached');
 });
